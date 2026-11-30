@@ -149,6 +149,8 @@ def publish(root=ROOT, *, runner=None, offline=False):
             (stage / ".release.json").unlink(missing_ok=True)
             for script in BUILD_STEPS:
                 runner(script, stage)
+            for metadata in stage.rglob(".DS_Store"):
+                metadata.unlink()
             name = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ") + "-" + uuid.uuid4().hex[:8]
             (stage / ".release.json").write_text(json.dumps({
                 "id": name, "validated": True,

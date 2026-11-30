@@ -59,6 +59,21 @@ class AtomicPublicationTests(unittest.TestCase):
         # A repeated rollback after an interrupted operator session is safe.
         self.assertEqual(publish_site.rollback(self.root), first)
 
+    def test_finder_metadata_from_source_and_previous_release_is_not_published(self):
+        first = self.publish()
+        (first / ".DS_Store").write_bytes(b"old Finder metadata")
+        assets = self.source / "assets"
+        assets.mkdir()
+        (assets / ".DS_Store").write_bytes(b"new Finder metadata")
+        (assets / "app.js").write_text("public asset")
+
+        release = self.publish()
+
+        self.assertFalse(list(release.rglob(".DS_Store")))
+        self.assertEqual((release / "assets" / "app.js").read_text(), "public asset")
+        self.assertTrue((first / ".DS_Store").is_file())
+        self.assertTrue((assets / ".DS_Store").is_file())
+
     def test_owner_only_source_files_are_published_world_readable(self):
         # Regression: a 0600 site/assets/app.js was copied into every release and
         # nginx (another user) answered 403, leaving the nav menu without its JS.
