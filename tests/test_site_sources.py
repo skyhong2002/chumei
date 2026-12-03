@@ -15,7 +15,8 @@ class SiteSourceSyncTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
+        self.root = Path(self.tmp.name) / "checkout with spaces"
+        self.root.mkdir()
         self.git("init", "-q")
         self.write("site/app.js", "v1")
         self.write("site/old.html", "old")
@@ -85,6 +86,22 @@ class SiteSourceSyncTests(unittest.TestCase):
         with mock.patch.object(Path, "is_mount", return_value=False):
             self.assertEqual(self.sync(), (0, 0))
         self.assertEqual(self.read("site/app.js"), "v1")
+
+    def test_linux_bind_mount_syncs_even_when_device_ids_match(self):
+        self.sync()
+        head = self.advance_repository()
+        mount_info = self.root.parent / "mountinfo"
+        mountpoint = str((self.root / "site").resolve()).replace(" ", r"\040")
+        mount_info.write_text(
+            f"30 25 8:1 /checkout {mountpoint}/other rw - ext4 /dev/sda1 rw\n"
+        )
+        with mock.patch.object(Path, "is_mount", return_value=False), \
+             mock.patch.object(site_sources, "MOUNT_INFO", mount_info):
+            self.assertEqual(self.sync(), (0, 0))
+            mount_info.write_text(f"31 30 8:1 /persistent/site {mountpoint} rw - ext4 /dev/sda1 rw\n")
+            self.assertEqual(self.sync(), (2, 1))
+        self.assertEqual(self.read("site/app.js"), "v2")
+        self.assertEqual(self.read("state/site_source_revision").strip(), head)
 
     def test_unknown_recorded_revision_warns_without_touching_files(self):
         self.write("state/site_source_revision", "0" * 40 + "\n")
