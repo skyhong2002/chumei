@@ -2,6 +2,7 @@ import json
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -10,6 +11,21 @@ import build_site
 
 
 class OrganizationTimesTests(unittest.TestCase):
+    def test_year_archive_keeps_posts_beyond_the_default_limit(self):
+        now = datetime(2026, 12, 3, tzinfo=timezone.utc)
+        posts = [
+            {"source_id": "ig_test", "post_id": str(day), "text": "",
+             "url": f"https://www.instagram.com/p/{day}/", "platform": "instagram",
+             "published": (now - timedelta(days=day)).isoformat()}
+            for day in [*range(1, 64), 380]
+        ]
+        post_time = lambda post: post["published"]
+        media = lambda post: [{"type": "image", "url": "/assets/posts/test.jpg", "width": 800, "height": 600}]
+        self.assertEqual(len(build_site.org_api_items(posts, post_time, media)), 12)
+        archive = build_site.org_api_items(posts, post_time, media, since=now - timedelta(days=365))
+        self.assertEqual(len(archive), 63)
+        self.assertEqual(archive[-1]["id"], "ig_test:63")
+
     def test_reviewed_official_accounts_do_not_merge_into_similar_units(self):
         rows = {
             "club_roster_nycu.csv": [{"club_name": "健康心理中心志工團", "category": "服務性",
