@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 import requests
 
 from apify_pool import choose_token, record_run
+from post_media import public_urls, save_post_media
 from chumei_lib import ROOT, SeenState, append_inbox, now_iso, read_sources_csv
 from ig_schedule import load_schedule, mark_failure, mark_success, save_schedule, select_due
 from source_status import record_api_call, record_fetch
@@ -119,6 +120,19 @@ def image_urls(value) -> list[str]:
     return list(dict.fromkeys(found))
 
 
+def video_urls(item):
+    if isinstance(item, list):
+        return public_urls(url for child in item for url in video_urls(child))
+    if not isinstance(item, dict):
+        return []
+    direct = [item.get(key) for key in ("videoUrl", "video_url", "playableUrl", "playable_url",
+                                      "playable_url_quality_hd", "playableUrlHd")]
+    if str(item.get("type", "")).lower() == "video":
+        direct.append(item.get("mediaUrl") or item.get("url"))
+    nested = [item.get(key) for key in ("attachments", "media", "videos", "video")]
+    return public_urls([*direct, *video_urls(nested)])
+
+
 def source_for(item: dict, sources: list[dict]) -> dict | None:
     searchable = json.dumps(item, ensure_ascii=False).casefold()
     for source in sources:
@@ -137,7 +151,8 @@ def normalize(item: dict, source: dict) -> dict:
     if not url or not pid:
         raise ValueError("actor item has no Facebook post URL/id")
     text = str(first(item, ("text", "message", "caption", "content", "description", "title"))).strip()
-    images = image_urls(item)
+    videos = video_urls(item)
+    images = [url for url in image_urls(item) if url not in videos]
     return {
         "source_id": f"fb_{page_slug(source['page'])}",
         "source_name": source.get("name") or page_slug(source["page"]),
@@ -150,6 +165,7 @@ def normalize(item: dict, source: dict) -> dict:
         "posted_at": parse_time(first(item, ("time", "timestamp", "date", "createdAt", "created_time", "publishedAt"))),
         "text": text or FALLBACK_TEXT,
         "images": images,
+        "videos": videos,
         "image_url": images[0] if images else None,
         "fetched_at": now_iso(),
     }
@@ -309,6 +325,7 @@ def main() -> int:
         except (TypeError, ValueError):
             actor_errors += 1
             continue
+        save_post_media(item["source_id"], item)
         if seen.has(item["source_id"], item["post_id"]):
             continue
         fresh.append(item)

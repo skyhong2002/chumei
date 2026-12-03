@@ -14,6 +14,7 @@ import time
 
 import requests
 
+from post_media import public_urls, save_post_media
 from chumei_lib import SeenState, append_inbox, load_env, now_iso, read_sources_csv, ROOT
 from fetch_instagram import rsshub_error, strip_html
 from ig_schedule import load_schedule, mark_failure, mark_success, save_schedule, select_due
@@ -47,6 +48,12 @@ def parse_feed(xml_text, platform):
         images = re.findall(r'<img[^>]+src="([^"]+)"', desc)
         import html as _html
         images = [_html.unescape(u) for u in images]
+        enclosures = item.findall("enclosure")
+        images.extend(e.get("url") for e in enclosures if e.get("type", "").startswith("image/"))
+        videos = [e.get("url") for e in enclosures if e.get("type", "").startswith("video/")]
+        for markup in re.findall(r"<video\b[^>]*>.*?</video>", desc, re.IGNORECASE | re.DOTALL):
+            videos.extend(_html.unescape(url) for url in
+                          re.findall(r'<(?:video|source)\b[^>]*\bsrc=["\']([^"\']+)', markup, re.IGNORECASE))
         link = get("link")
         m = POST_ID_RES[platform].search(link)
         post_id = m.group(1) if m else (get("guid") or link)
@@ -59,7 +66,8 @@ def parse_feed(xml_text, platform):
             "url": link,
             "posted_at": posted_at,
             "text": strip_html(desc) or get("title") or "（純圖片貼文，內容見海報）",
-            "images": images,
+            "images": public_urls(images),
+            "videos": public_urls(videos),
         }
 
 
@@ -133,6 +141,7 @@ def main():
                 save_avatar(f"{platform}_{username}", avatar)
             fresh = []
             for p in posts:
+                save_post_media(source_id, p)
                 if seen.has(source_id, p["post_id"]):
                     continue
                 fresh.append({

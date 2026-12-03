@@ -1192,6 +1192,16 @@ main.main-wide { max-width: min(1680px, 100%); }
 }
 .org-ev a:hover { background: var(--color-surface-soft); text-decoration: none; }
 .org-ev-date { flex-shrink: 0; font-size: 0.85rem; color: var(--color-text-muted); min-width: 9em; }
+.post-media {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  align-items: start; gap: 8px; margin-top: 8px;
+}
+.org-post .post-media { margin: 0 0 12px; }
+.post-attachment {
+  display: block; width: 100%; height: auto; max-height: 640px; object-fit: contain;
+  border-radius: var(--radius-md); background: var(--color-surface-soft);
+}
+video.post-attachment { background: #151515; }
 .org-post-date { min-width: 6.4em; display: inline-flex; gap: 8px; align-items: baseline; }
 .org-post-plat {
   font-size: 0.75rem; font-weight: 600; color: var(--color-text-muted);

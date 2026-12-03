@@ -68,7 +68,8 @@ class PublicWebClientTests(unittest.TestCase):
              "caption": {"text": " 校園活動 "},
              "carousel_media": [
                  {"image_versions2": {"candidates": [{"url": "https://cdn.example/1.jpg"}]}},
-                 {"display_uri": "https://cdn.example/2.jpg"},
+                 {"display_uri": "https://cdn.example/2.jpg",
+                  "video_versions": [{"url": "https://cdn.example/clip.mp4"}]},
                  {"image_versions2": {"candidates": [{"url": "https://cdn.example/3.jpg"}]}},
              ]},
         )
@@ -79,7 +80,9 @@ class PublicWebClientTests(unittest.TestCase):
         self.assertEqual(avatar, "https://cdn.example/avatar.jpg")
         self.assertEqual([post["post_id"] for post in posts], ["POST1", "OLDER"])
         self.assertEqual(posts[0]["text"], "校園活動")
-        self.assertEqual(posts[0]["images"], ["https://cdn.example/1.jpg", "https://cdn.example/2.jpg"])
+        self.assertEqual(posts[0]["images"], ["https://cdn.example/1.jpg", "https://cdn.example/2.jpg",
+                                              "https://cdn.example/3.jpg"])
+        self.assertEqual(posts[0]["videos"], ["https://cdn.example/clip.mp4"])
         self.assertEqual(posts[1]["text"], "（純圖片貼文，內容見海報）")
         self.assertEqual(posts[0]["posted_at"], "2026-09-04T16:00:00+00:00")
         self.get.assert_called_once()  # the anonymous token is reused across profiles

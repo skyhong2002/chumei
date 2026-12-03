@@ -89,6 +89,9 @@ class Fixture(unittest.TestCase):
         self.social = {"argparse": __import__("argparse"), "json": json, "re": re, "sys": sys,
                        "time": SimpleNamespace(time=lambda: 0, sleep=lambda _: None),
                        "random": SimpleNamespace(uniform=lambda *args: 0),
+                       "public_urls": lambda urls: list(dict.fromkeys(
+                           u for u in urls if isinstance(u, str) and u.startswith(("https://", "http://")))),
+                       "save_post_media": Mock(),
                        "now_iso": lambda: "2026-10-19T00:00:00+00:00",
                        "strip_html": lambda text: re.sub(r"<[^>]*>", "", text),
                        "fetch_threads_source": self.ns["fetch_threads_source"],
@@ -250,6 +253,7 @@ class ThreadsFallbackTests(Fixture):
         rows = self.ns["normalize_threads_posts"](self.source, payload(post(**media), post(), post("REPLY", "other"), post("SECOND")), limit=10)
         self.assertEqual(len(rows), 2)
         self.assertEqual(rows[0]["images"], ["https://cdn.example/image.jpg"])
+        self.assertEqual(rows[0]["videos"], ["https://cdn.example/video.mp4"])
         self.assertEqual(rows[0]["posted_at"], "2023-11-14T22:13:20+00:00")
         self.assertEqual(len(self.ns["normalize_threads_posts"](self.source, payload(*[post(str(i)) for i in range(20)]), limit=100)), 15)
 
@@ -317,6 +321,7 @@ class SocialIntegrationTests(Fixture):
         self.assertEqual(self.run_main(seen=True), 0)
         self.assertEqual(self.append.call_args.args[1], [])
         self.seen.add.assert_not_called()
+        self.social["save_post_media"].assert_called_once()
 
     def test_cooldown_makes_no_requests_or_state_mutation(self):
         self.assertEqual(self.run_main(due=False), 0)

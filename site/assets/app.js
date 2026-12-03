@@ -963,10 +963,21 @@
           (schoolLabel ? '<span class="feed-topic"><span class="sep">›</span>' + esc(schoolLabel) + "</span>" : "") +
           '<span class="feed-time">' + esc(ago(p.posted_at)) + (p.late ? '<span class="feed-late">・新收錄</span>' : "") + "</span>" + menu + "</div>";
         var longText = (p.text || "").length > 220;
+        var media = Array.isArray(p.media) ? p.media : [];
+        var mediaHtml = media.map(function (item) {
+          var url = esc(item.url);
+          if (item.type === "video") {
+            return '<video class="post-attachment" src="' + url + '" controls playsinline preload="none" ' +
+              'aria-label="貼文影片"><a href="' + url + '">開啟影片</a></video>';
+          }
+          var size = item.width && item.height ? ' width="' + Number(item.width) + '" height="' + Number(item.height) + '"' : "";
+          return '<img class="post-attachment" src="' + url + '" alt="貼文圖片"' + size + ' loading="lazy" decoding="async">';
+        }).join("");
         var body = (p.text ? '<p class="feed-text' + (longText ? " is-long" : "") + '">' + esc(p.text) + "</p>" : "") +
           (longText ? '<button class="feed-text-toggle" type="button">顯示全文</button>' : "") +
-          (p.image ? '<img class="feed-img" src="' + esc(p.image) + '" alt=""' +
-            (p.image_w && p.image_h ? ' width="' + p.image_w + '" height="' + p.image_h + '"' : "") + ' loading="lazy">' : "");
+          (mediaHtml ? '<div class="post-media">' + mediaHtml + '</div>' :
+            (p.image ? '<img class="feed-img" src="' + esc(p.image) + '" alt=""' +
+              (p.image_w && p.image_h ? ' width="' + p.image_w + '" height="' + p.image_h + '"' : "") + ' loading="lazy">' : ""));
         var evs = p.events.length ? '<div class="feed-evs">' + p.events.map(evChip).join("") + "</div>" : "";
         var ev0 = p.events[0];
         var shareUrl = ev0 ? location.origin + "/event/" + ev0.id + "/" : (p.url || location.origin);

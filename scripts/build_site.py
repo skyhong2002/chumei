@@ -26,6 +26,7 @@ from data_quality import (missing_venue, apply_quality_reviews, event_quality_is
 from event_curation import merge_reviewed_events, is_period_event, write_merged_event_pages
 
 from site_paths import build_site_dir
+from post_media import cached_post_media, save_post_media
 
 SITE = build_site_dir()
 BASE_URL = "https://chumei.observe.tw"
@@ -1923,7 +1924,7 @@ ORG_API_ITEM_LIMIT = 12       # 每個單位公開幾則最新貼文
 ORG_API_SCAN_LIMIT = 60       # 合併跨平台重複貼文前最多看幾則
 ORG_API_TITLE_LIMIT = 120
 ORG_API_EXCERPT_LIMIT = 280
-ORG_API_IMAGE_FETCH_DAYS = 7  # 只替近期收錄的貼文抓圖：更舊的社群 CDN 網址多半已過期
+ORG_MEDIA_FETCH_DAYS = 7  # 舊貼文使用已保存的附件，並由來源再次抓取時補齊
 ORG_API_PLATFORM = {"instagram": "Instagram", "facebook": "Facebook", "threads": "Threads", "x": "X"}
 # 同一篇貼在多個平台時，連到哪一個
 ORG_API_PLATFORM_RANK = {"instagram": 0, "threads": 1, "facebook": 2, "x": 3}
@@ -1939,30 +1940,30 @@ def _org_api_text(post):
     return "" if text in FEED_PLACEHOLDER_TEXTS else text
 
 
-def _org_api_image(members, now_dt):
-    """貼文自己的本地快取圖（含尺寸）；同一篇的任一平台副本有圖就用。"""
+def _org_api_media(members, media_for):
+    """Use the first platform copy with images and the first with videos."""
+    attachments = {}
     for post in members:
-        sid, pid = post["source_id"], post["post_id"]
-        stem = re.sub(r"[^A-Za-z0-9_.-]+", "_", f"{sid}__{pid}")[:150]
-        local = f"/assets/posts/{stem}.jpg" if (POST_IMG_DIR / f"{stem}.jpg").exists() else None
-        if not local:
-            fetched = _iso_dt(post.get("fetched_at"))
-            if fetched and (now_dt - fetched).days < ORG_API_IMAGE_FETCH_DAYS:
-                local = cache_post_image(sid, pid, (post.get("images") or [None])[0] or post.get("image_url"))
-        size = local_image_size(local)
-        if local and size:
-            return {"url": BASE_URL + local, "width": size[0], "height": size[1]}
-    return None
+        media = media_for(post)
+        for kind in ("image", "video"):
+            if kind not in attachments:
+                matches = [item for item in media if item["type"] == kind]
+                if matches:
+                    attachments[kind] = matches
+    return [{**item, "url": BASE_URL + item["url"]}
+            for matches in attachments.values() for item in matches]
 
 
-def org_api_items(ordered, post_time, now_dt):
+def org_api_items(ordered, post_time, media_for):
     """單位最新貼文（新到舊）；同一篇在 IG／FB／Threads 各貼一次只算一則。"""
     groups = []
     for post in ordered[:ORG_API_SCAN_LIMIT]:
         url = str(post.get("url") or "")
         text = _org_api_text(post)
         published = _iso_dt(post_time(post))
-        if post.get("platform") not in ORG_API_PLATFORM or not url.startswith("https://") or not text or not published:
+        if post.get("platform") not in ORG_API_PLATFORM or not url.startswith("https://") or not published:
+            continue
+        if not text and not media_for(post):
             continue
         norm = _feed_norm_text(text)
         group = next((g for g in groups if norm and _feed_same_post(norm, g["norm"])), None)
@@ -1984,9 +1985,15 @@ def org_api_items(ordered, post_time, now_dt):
             "platform": ORG_API_PLATFORM[lead["platform"]],
             "publishedAt": _iso_dt(post_time(lead)).astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
         }
-        image = _org_api_image(members, now_dt)
-        if image:
-            item["image"] = image
+        media = _org_api_media(members, media_for)
+        if media:
+            item["media"] = media
+            if not title:
+                item["title"] = "影片貼文" if any(entry["type"] == "video" for entry in media) else "圖片貼文"
+            image = next((entry for entry in media if entry["type"] == "image"
+                          and "width" in entry), None)
+            if image:
+                item["image"] = {key: image[key] for key in ("url", "width", "height")}
         alternates = [{"platform": ORG_API_PLATFORM[p["platform"]], "url": p["url"]} for p in members[1:]]
         if alternates:
             item["alternates"] = alternates
@@ -2026,6 +2033,19 @@ def org_pages(entries, events):
     now = datetime.now(TZ_TAIPEI)
     from search_discovery import SITEMAP_RECENT_DAYS
     recent_cutoff = now - timedelta(days=SITEMAP_RECENT_DAYS)
+    from time import monotonic
+    media_deadline = monotonic() + 120
+    post_media_by_key = {}
+
+    def media_for(post):
+        key = (post["source_id"], post["post_id"])
+        if key not in post_media_by_key:
+            fetched = _iso_dt(post.get("fetched_at"))
+            if fetched and (now - fetched).days < ORG_MEDIA_FETCH_DAYS:
+                save_post_media(key[0], post, directory=POST_IMG_DIR, deadline=media_deadline)
+            post_media_by_key[key] = post_attachments(*key)
+        return post_media_by_key[key]
+
     PLAT = {"instagram": "Instagram", "facebook": "Facebook", "threads": "Threads",
             "x": "X", "bulletin": "公告頁", "website": "官網", "api": "NYCU LIFE"}
     for ent in entries:
@@ -2108,7 +2128,7 @@ def org_pages(entries, events):
         def post_key(p):
             return post_publication_time(p, now_text, records.get((p["source_id"], p["post_id"])))
         ordered = sorted(posts.values(), key=post_key, reverse=True)
-        write_org_api(ent, org_api_items(ordered, post_key, now), now_text)
+        write_org_api(ent, org_api_items(ordered, post_key, media_for), now_text)
         if posts:
             shown = ordered[:30]
 
@@ -2116,7 +2136,12 @@ def org_pages(entries, events):
                       "bulletin": "公告", "website": "官網", "api": "LIFE"}
 
             def post_row(p):
-                snippet = re.sub(r"\s+", " ", display_text(p.get("text"))).strip()[:60].rstrip("\u200d\ufe0f") or "（無文字）"
+                media = media_for(p)
+                snippet = _org_api_text(p)
+                if not snippet:
+                    snippet = ("影片貼文" if any(item["type"] == "video" for item in media)
+                               else "圖片貼文" if media else "（無文字）")
+                snippet = _org_api_clip(snippet, 60)
                 d8 = post_key(p)[:10]
                 d_lab = f"{int(d8[5:7])}/{int(d8[8:10])}" if len(d8) == 10 else "—"
                 n_ev = ev_per_post.get((p["source_id"], p["post_id"]), 0)
@@ -2125,8 +2150,10 @@ def org_pages(entries, events):
                          f'<span class="org-post-txt">{esc(snippet)}</span>'
                          + (f'<span class="org-post-ev">{n_ev} 場</span>' if n_ev else ""))
                 if p.get("url"):
-                    return f'<li class="org-ev org-post"><a href="{esc(p["url"])}" rel="noopener">{inner}</a></li>'
-                return f'<li class="org-ev org-post"><span class="org-post-static">{inner}</span></li>'
+                    inner = f'<a href="{esc(p["url"])}" rel="noopener">{inner}</a>'
+                else:
+                    inner = f'<span class="org-post-static">{inner}</span>'
+                return f'<li class="org-ev org-post">{inner}{render_post_media(media)}</li>'
 
             more = f"，顯示最近 {len(shown)} 則" if len(ordered) > len(shown) else ""
             right.append(f'<h2>收錄貼文（{len(ordered)} 則{more}）</h2><ul class="org-evs">'
@@ -2234,33 +2261,20 @@ def local_image_size(image):
         return None
 
 
+def post_attachments(sid, pid):
+    media = cached_post_media(POST_IMG_DIR, sid, pid)
+    for item in media:
+        if item["type"] == "image" and (size := local_image_size(item["url"])):
+            item["width"], item["height"] = size
+    return media
+
+
 def cache_post_image(sid, pid, url):
-    """把貼文自己的圖存成本地副本（社群 CDN 網址會過期）。失敗記 .miss 不重試。"""
     if not url:
         return None
-    from PIL import Image
-    POST_IMG_DIR.mkdir(parents=True, exist_ok=True)
-    stem = re.sub(r"[^A-Za-z0-9_.-]+", "_", f"{sid}__{pid}")[:150]
-    dest = POST_IMG_DIR / f"{stem}.jpg"
-    miss = POST_IMG_DIR / f"{stem}.miss"
-    if dest.exists():
-        return f"/assets/posts/{dest.name}"
-    if load_env().get("CHUMEI_BUILD_OFFLINE") == "1":
-        return None
-    if miss.exists() and miss.read_text() == url:
-        return None  # 同一個網址已經失敗過（多半是 CDN 連結過期）；換新網址才重試
-    try:
-        from safe_outbound import get
-        resp = get(url, timeout=10, headers={"User-Agent": "Mozilla/5.0 (chumei)"})
-        resp.raise_for_status()
-        image = Image.open(io.BytesIO(resp.content))
-        image = image.convert("RGB")
-        image.thumbnail((1200, 1200))
-        image.save(dest, "JPEG", quality=84, optimize=True)
-        return f"/assets/posts/{dest.name}"
-    except Exception:
-        miss.write_text(url)
-        return None
+    save_post_media(sid, {"post_id": pid, "images": [url]}, directory=POST_IMG_DIR)
+    return next((item["url"] for item in cached_post_media(POST_IMG_DIR, sid, pid)
+                 if item["type"] == "image"), None)
 
 
 FEED_PLACEHOLDER_TEXTS = {"（純圖片貼文，內容見海報）"}
@@ -2338,25 +2352,22 @@ def build_posts_data(events, sid_to_entry=None):
             if sid.startswith(prefix) and (AVATAR_DIR / f"{sid}.jpg").exists():
                 avatar = f"/assets/avatars/{sid}.jpg"
                 break
-        # 河道只放貼文自己的圖：原始貼文有附圖才用（取已快取的本地副本）；
-        # 探索來的 og 圖、截圖、示意封面是活動卡的 fallback，不進河道。
-        has_own_image = bool(it.get("images")) or bool(it.get("image_url")) or it.get("platform") == "api"
-        image = None
-        if has_own_image:
-            image = next((e.get("poster_image") for e in evs if e.get("poster_image")), None)
-            if not image:
-                own = (it.get("images") or [None])[0] or it.get("image_url")
+        media = post_attachments(sid, pid)
+        image = next((item["url"] for item in media if item["type"] == "image"), None)
+        if not image:
+            own = (it.get("images") or [None])[0] or it.get("image_url")
+            if own:
                 image = cache_post_image(sid, pid, own)
-            elif image.startswith("http"):
-                # 活動海報還留在社群 CDN（會過期）：一樣存本地副本，順便量得到尺寸
-                image = cache_post_image(sid, pid, image) or image
+            if not image and (own or it.get("platform") == "api"):
+                image = next((e.get("poster_image") for e in evs if e.get("poster_image")), None)
+            media = post_attachments(sid, pid)
         image_size = local_image_size(image)
         # 保留段落換行；壓掉行內多餘空白與過多空行
         text = re.sub(r"[ \t]+", " ", display_text(it.get("text")))
         text = re.sub(r"\n{3,}", "\n\n", text).strip()
         if text in FEED_PLACEHOLDER_TEXTS:
             text = ""  # 抓取器的占位字串：有圖就只放圖
-        if not text and not image and not evs:
+        if not text and not image and not media and not evs:
             continue   # 沒字、沒圖、沒活動＝沒東西可看
         # 公告的日期欄常是未來的展示起始日；貼文時間以「首次收錄」為準，不讓未來日期霸榜
         posted = post_time(key)
@@ -2385,7 +2396,7 @@ def build_posts_data(events, sid_to_entry=None):
             **({"late": True} if late else {}),
             "org_type": it.get("org_type") or lead.get("organizer_type"),
             "text": text[:FEED_TEXT_LIMIT] + ("…" if len(text) > FEED_TEXT_LIMIT else ""),
-            "image": image, "avatar": avatar,
+            "image": image, "media": media, "avatar": avatar,
             **({"image_w": image_size[0], "image_h": image_size[1]} if image_size else {}),
             "org_id": (sid_to_entry.get(sid) or {}).get("id") if sid_to_entry else None,
             "events": sorted(({"id": e["id"], "title": e["title"], "start_at": e["start_at"],
@@ -2515,10 +2526,25 @@ def _feed_school_label(post):
     return SCHOOL_LABEL.get(post.get("school") or "", "")
 
 
+def render_post_media(media):
+    tags = []
+    for item in media:
+        url = esc(item["url"])
+        if item["type"] == "video":
+            tags.append(f'<video class="post-attachment" src="{url}" controls playsinline preload="none" '
+                        f'aria-label="貼文影片"><a href="{url}">開啟影片</a></video>')
+        else:
+            size = (f' width="{item["width"]}" height="{item["height"]}"'
+                    if item.get("width") and item.get("height") else "")
+            tags.append(f'<img class="post-attachment" src="{url}" alt="貼文圖片"{size} loading="lazy" decoding="async">')
+    return '<div class="post-media">' + "".join(tags) + "</div>" if tags else ""
+
+
 def feed_img(p):
-    esc = html.escape
+    if p.get("media"):
+        return render_post_media(p["media"])
     size = f' width="{p["image_w"]}" height="{p["image_h"]}"' if p.get("image_w") and p.get("image_h") else ""
-    return f'<img class="feed-img" src="{esc(p["image"])}" alt=""{size} loading="lazy">'
+    return f'<img class="feed-img" src="{esc(p["image"])}" alt=""{size} loading="lazy">' if p.get("image") else ""
 
 
 def feed_plat_badge(p):
@@ -2560,7 +2586,7 @@ def _feed_row(p, now):
     long_text = len(p.get("text") or "") > FEED_FOLD_CHARS
     body = ((f'<p class="feed-text{" is-long" if long_text else ""}">{esc(p["text"])}</p>' if p.get("text") else "") +
             ('<button class="feed-text-toggle" type="button">顯示全文</button>' if long_text else "") +
-            (feed_img(p) if p.get("image") else ""))
+            feed_img(p))
     evs = ('<div class="feed-evs">' + "".join(_feed_ev_chip(e) for e in p["events"]) + "</div>") if p["events"] else ""
     ev0 = p["events"][0] if p["events"] else None
     share_url = f'{BASE_URL}/event/{ev0["id"]}/' if ev0 else (p.get("url") or BASE_URL)
