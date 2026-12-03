@@ -2656,16 +2656,11 @@ def create_app(
             return reply("invalid", status_code=400)
         if classify_url(url)["kind"] == "chumei":
             return reply("self", status_code=400)
-        existing = submissions.find_by_url(url)
-        if existing:
-            return reply("dup", existing)
-        if submissions.count_today(user["id"]) >= DAILY_LIMIT:
-            return reply("limit", status_code=429)
         try:
-            item = submissions.create(user["id"], url, str(body.get("note") or ""))
+            code, item = submissions.submit(user["id"], url, str(body.get("note") or ""))
         except sqlite3.IntegrityError:
             return reply("authentication_required", status_code=401)
-        return reply("ok", item, status_code=201)
+        return reply(code, item, status_code={"ok": 201, "dup": 200, "limit": 429}[code])
 
     async def oauth_start(request: Request):
         spec = providers.get(str(request.path_params.get("provider") or ""))

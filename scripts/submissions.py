@@ -212,26 +212,32 @@ class SubmissionStore:
                     BEGIN SELECT RAISE(ABORT, 'submission account no longer exists'); END
                 """)
 
-    def count_today(self, user_id: str, now: int | None = None) -> int:
-        now = now or _now()
+    def submit(self, user_id: str, url: str, note: str = "") -> tuple[str, dict | None]:
+        """Deduplicate and enforce the daily limit before inserting a report."""
         with self._connection() as conn:
-            return conn.execute(
-                "SELECT COUNT(*) FROM submissions WHERE user_id = ? AND created_at > ?",
-                (user_id, now - 86400),
-            ).fetchone()[0]
-
-    def find_by_url(self, url: str) -> dict | None:
-        """同一個連結若已有非「不收錄／失敗」的紀錄，回傳最新那筆。"""
-        with self._connection() as conn:
+            # Serialize the checks and insertion across auth server processes.
+            conn.execute("BEGIN IMMEDIATE")
             row = conn.execute(
                 "SELECT * FROM submissions WHERE url = ? AND status NOT IN ('rejected', 'error') "
                 "ORDER BY created_at DESC LIMIT 1",
                 (url,),
             ).fetchone()
-        return dict(row) if row else None
+            if row:
+                return "dup", dict(row)
+            now = _now()
+            count = conn.execute(
+                "SELECT COUNT(*) FROM submissions WHERE user_id = ? AND created_at > ?",
+                (user_id, now - 86400),
+            ).fetchone()[0]
+            if count >= DAILY_LIMIT:
+                return "limit", None
+            return "ok", self._insert(conn, user_id, url, note, now)
 
     def create(self, user_id: str, url: str, note: str = "") -> dict:
-        now = _now()
+        with self._connection() as conn:
+            return self._insert(conn, user_id, url, note, _now())
+
+    def _insert(self, conn: sqlite3.Connection, user_id: str, url: str, note: str, now: int) -> dict:
         record = {
             "id": new_submission_id(),
             "user_id": user_id,
@@ -246,14 +252,13 @@ class SubmissionStore:
             "updated_at": now,
             "resolved_at": None,
         }
-        with self._connection() as conn:
-            conn.execute(
-                "INSERT INTO submissions(id, user_id, url, note, status, reason, event_url, verdict, "
-                "attempts, created_at, updated_at, resolved_at) "
-                "VALUES (:id, :user_id, :url, :note, :status, :reason, :event_url, :verdict, "
-                ":attempts, :created_at, :updated_at, :resolved_at)",
-                record,
-            )
+        conn.execute(
+            "INSERT INTO submissions(id, user_id, url, note, status, reason, event_url, verdict, "
+            "attempts, created_at, updated_at, resolved_at) "
+            "VALUES (:id, :user_id, :url, :note, :status, :reason, :event_url, :verdict, "
+            ":attempts, :created_at, :updated_at, :resolved_at)",
+            record,
+        )
         return record
 
     def list_for_user(self, user_id: str, limit: int = 50) -> list[dict]:

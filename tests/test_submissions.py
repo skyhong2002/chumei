@@ -3,7 +3,9 @@ import json
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 from unittest import mock
 
 from starlette.testclient import TestClient
@@ -186,6 +188,46 @@ class SubmissionApiTests(unittest.TestCase):
         self.assertIn("已收到", page.text)
         self.assertIn("你回報的", page.text)
         self.assertIn("備註：hi", page.text)
+
+    def test_concurrent_equivalent_posts_share_one_submission_at_daily_limit(self):
+        self._login()
+        for i in range(submissions.DAILY_LIMIT - 1):
+            response = self.client.post("/auth/submissions", json={"url": f"https://example.org/fixture/{i}"})
+            self.assertEqual(response.status_code, 201)
+
+        start = Barrier(2)
+
+        def post(url):
+            start.wait(timeout=5)
+            return self.client.post("/auth/submissions", json={"url": url})
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            responses = list(pool.map(post, (
+                "instagram.com/p/Fixture/?igsh=synthetic",
+                "https://www.instagram.com/p/Fixture/",
+            )))
+
+        self.assertEqual(sorted((r.status_code, r.json()["code"]) for r in responses),
+                         [(200, "dup"), (201, "ok")])
+        self.assertEqual(responses[0].json()["submission"]["id"], responses[1].json()["submission"]["id"])
+        self.assertEqual(len(self.store.list_recent()), submissions.DAILY_LIMIT)
+        limited = self.client.post("/auth/submissions", json={"url": "https://example.org/fixture/extra"})
+        self.assertEqual(limited.status_code, 429)
+
+    def test_rejected_or_failed_submission_can_be_resubmitted(self):
+        self._login()
+        for status in ("rejected", "error"):
+            with self.subTest(status=status):
+                data = {"url": f"https://example.org/fixture/{status}"}
+                first = self.client.post("/auth/submissions", json=data).json()["submission"]
+                self.store.update(first["id"], status)
+
+                response = self.client.post("/auth/submissions", json=data)
+                self.assertEqual(response.status_code, 201)
+                second = response.json()["submission"]
+                self.assertEqual(second["status"], "pending")
+                self.assertNotEqual(second["id"], first["id"])
+                self.assertEqual(self.store.get(first["id"])["status"], status)
 
     def test_logged_out_account_page_shows_public_statuses_without_form(self):
         self._login()
