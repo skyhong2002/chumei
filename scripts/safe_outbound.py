@@ -82,7 +82,7 @@ def resolve_public(host, port, timeout=5):
     return _resolve_public_addresses(host, port, timeout=timeout)[0]
 
 
-def _push_connect_addresses(addresses):
+def _connect_addresses(addresses):
     """Use the original first address, then favor family diversity; at most three."""
     unique = []
     seen = set()
@@ -98,7 +98,7 @@ def _push_connect_addresses(addresses):
     return [address for address, _ in ordered[:3]]
 
 
-def _can_retry_push_connect(error):
+def _can_retry_connect(error):
     """Only an unwrapped, known failure before TCP/TLS/HTTP can change IPs.
 
     urllib3's _new_conn raises NewConnectionError directly from an OSError.
@@ -127,7 +127,7 @@ def _can_retry_push_connect(error):
 
 
 def request(url, *, method="GET", headers=None, data=None, max_bytes=8_000_000,
-            timeout=25, max_redirects=5, _push_connect_fallback=False):
+            timeout=25, max_redirects=5, connect_fallback=False, _push_connect_fallback=False):
     deadline = time.monotonic() + timeout
     headers = {k: str(v) for k, v in (headers or {}).items()
                if k.lower() not in {"host", "accept-encoding", "connection"}}
@@ -137,9 +137,11 @@ def request(url, *, method="GET", headers=None, data=None, max_bytes=8_000_000,
         dns_timeout = min(5, max(0, deadline - time.monotonic()))
         # A stream/iterable may raise a connection-shaped error after transmission.
         # Only immutable bytes (or no body) can use the pre-connect fallback.
-        if (_push_connect_fallback and method == "POST" and parts.scheme == "https"
-                and max_redirects == 0 and (data is None or type(data) is bytes)):
-            addresses = _push_connect_addresses(_resolve_public_addresses(host, port, timeout=dns_timeout))
+        retry_get = connect_fallback and method == "GET" and data is None
+        retry_push = (_push_connect_fallback and method == "POST" and parts.scheme == "https"
+                      and max_redirects == 0 and (data is None or type(data) is bytes))
+        if retry_get or retry_push:
+            addresses = _connect_addresses(_resolve_public_addresses(host, port, timeout=dns_timeout))
         else:
             addresses = [resolve_public(host, port, timeout=dns_timeout)]
         for candidate, ip in enumerate(addresses):
@@ -157,7 +159,7 @@ def request(url, *, method="GET", headers=None, data=None, max_bytes=8_000_000,
                                             timeout=urllib3.Timeout(total=remaining, connect=min(5, remaining), read=min(5, remaining)),
                                             redirect=False, retries=False, preload_content=False)
                 except Exception as exc:
-                    if candidate + 1 < len(addresses) and _can_retry_push_connect(exc):
+                    if candidate + 1 < len(addresses) and _can_retry_connect(exc):
                         continue
                     raise
                 if response.status in {301, 302, 303, 307, 308}:

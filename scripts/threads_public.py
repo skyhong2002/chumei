@@ -204,6 +204,16 @@ def _threads_query_metadata(opener, profile_html: str, *, deadline: float) -> tu
     return THREADS_GRAPHQL_FALLBACK_DOC_ID, set(THREADS_RELAY_DEFAULT_VARIABLES)
 
 
+def _threads_videos(post):
+    rows = post.get("carousel_media") if isinstance(post.get("carousel_media"), list) else [post]
+    versions = (row.get("video_versions") for row in rows if isinstance(row, dict))
+    return list(dict.fromkeys(
+        options[0]["url"] for options in versions
+        if isinstance(options, list) and options and isinstance(options[0], dict)
+        and isinstance(options[0].get("url"), str) and options[0]["url"].startswith("https://")
+    ))
+
+
 def _threads_images(post: dict[str, Any]) -> list[str]:
     rows = post.get("carousel_media") if isinstance(post.get("carousel_media"), list) else [post]
     result = []
@@ -270,7 +280,7 @@ def normalize_threads_posts(source: dict[str, Any], payload: dict[str, Any], *, 
             rows.append({"post_id": code,
                          "url": f"{THREADS_BASE_URL}/@{urllib.parse.quote(author['username'])}/post/{code}",
                          "posted_at": posted, "text": text if isinstance(text, str) and text else "（純圖片貼文，內容見海報）",
-                         "images": _threads_images(post)})
+                         "images": _threads_images(post), "videos": _threads_videos(post)})
             if len(rows) >= max(1, min(limit, 15)):
                 return rows
     if edges and not valid_threads:

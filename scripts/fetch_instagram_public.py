@@ -25,8 +25,8 @@ from fetch_facebook import apify_request, usage_usd
 from fetch_instagram import PUBLIC_SCHEDULE_STATE, PublicWebClient
 from ig_schedule import (adaptive_interval_hours, is_rate_limited, load_schedule,
                          mark_failure, mark_success, save_schedule, select_due)
+from post_media import public_urls, save_post_media
 from source_status import record_api_call, record_fetch
-
 
 ACTOR_ID = "apify/instagram-profile-scraper"
 RAW_SOURCE = "rsshub"  # Preserve the existing seen/inbox namespace across providers.
@@ -46,9 +46,11 @@ def normalize_profile(item: dict, limit: int) -> tuple[str, str | None, list[dic
         if not post_id:
             continue
         images = raw.get("images") if isinstance(raw.get("images"), list) else []
-        images = [value for value in images[:2] if isinstance(value, str) and value.startswith("http")]
-        if not images and str(raw.get("displayUrl") or "").startswith("http"):
-            images = [raw["displayUrl"]]
+        children = [child for child in (raw.get("childPosts") or []) if isinstance(child, dict)]
+        images = public_urls([*images, *(child.get("displayUrl") for child in children)])
+        if not images:
+            images = public_urls([raw.get("displayUrl")])
+        videos = public_urls([raw.get("videoUrl"), *(child.get("videoUrl") for child in children)])
         posted_at = str(raw.get("timestamp") or "").strip()
         if not posted_at:
             posted_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -58,6 +60,7 @@ def normalize_profile(item: dict, limit: int) -> tuple[str, str | None, list[dic
             "posted_at": posted_at,
             "text": str(raw.get("caption") or "").strip() or "（純圖片貼文，內容見海報）",
             "images": images,
+            "videos": videos,
         })
     avatar = item.get("profilePicUrlHD") or item.get("profilePicUrl")
     return username, avatar, posts
@@ -129,6 +132,7 @@ def ingest(username: str, avatar: str | None, posts: list[dict], row: dict,
     source_id = f"ig_{username}"
     fresh = []
     for post in posts:
+        save_post_media(source_id, post)
         if seen.has(source_id, post["post_id"]):
             continue
         fresh.append({

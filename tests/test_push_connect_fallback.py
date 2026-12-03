@@ -200,7 +200,7 @@ class TransportTest(unittest.TestCase):
         self.assertClosed()
 
     def test_family_diversity_and_numeric_dedup(self):
-        select = self.ns["_push_connect_addresses"]
+        select = self.ns["_connect_addresses"]
         addresses = ["1.1.1.1", "8.8.8.8", "9.9.9.9", "2606:4700:4700::1111", "2606:4700:4700:0:0:0:0:1111"]
         self.assertEqual(select(addresses), ["1.1.1.1", "2606:4700:4700::1111", "8.8.8.8"])
         self.assertEqual(select(addresses[3:]), ["2606:4700:4700::1111"])
@@ -254,7 +254,7 @@ class TransportTest(unittest.TestCase):
         self.assertEqual(self.requests[1][3]["timeout"], {"total": 2, "connect": 2, "read": 2})
 
     def test_only_small_known_errno_set_is_retryable(self):
-        check = self.ns["_can_retry_push_connect"]
+        check = self.ns["_can_retry_connect"]
         for number in (errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ECONNREFUSED,
                        errno.EADDRNOTAVAIL, errno.EAFNOSUPPORT):
             self.assertTrue(check(failed(number)))
@@ -291,7 +291,7 @@ class TransportTest(unittest.TestCase):
                 reads.append("class")
                 return NewConnectionError
 
-        self.assertFalse(self.ns["_can_retry_push_connect"](chained(Impostor(), OSError(errno.EHOSTUNREACH, "x"))))
+        self.assertFalse(self.ns["_can_retry_connect"](chained(Impostor(), OSError(errno.EHOSTUNREACH, "x"))))
 
         class Legitimate(NewConnectionError):
             @property
@@ -304,7 +304,7 @@ class TransportTest(unittest.TestCase):
                     raise AssertionError("exception field read")
                 return super().__getattribute__(name)
 
-        self.assertTrue(self.ns["_can_retry_push_connect"](chained(Legitimate(), Cause(errno.EHOSTUNREACH, "x"))))
+        self.assertTrue(self.ns["_can_retry_connect"](chained(Legitimate(), Cause(errno.EHOSTUNREACH, "x"))))
         self.assertEqual(reads, [])
 
     def test_unknown_body_types_cannot_enable_fallback(self):

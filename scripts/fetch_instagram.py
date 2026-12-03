@@ -17,6 +17,7 @@ from email.utils import parsedate_to_datetime
 
 import requests
 
+from post_media import instagram_media, save_post_media
 from chumei_lib import (SeenState, TZ_TAIPEI, append_inbox, load_env, now_iso,
                         read_sources_csv, ROOT)
 from ig_schedule import (adaptive_interval_hours, clear_global_rate_limit,
@@ -177,13 +178,6 @@ class PublicWebClient:
         return parse_public_timeline(connection, limit)
 
 
-def _best_image(media):
-    candidates = (media.get("image_versions2") or {}).get("candidates") or []
-    if candidates and candidates[0].get("url"):
-        return candidates[0]["url"]
-    return media.get("display_uri")
-
-
 def parse_public_timeline(connection, limit):
     nodes = [edge.get("node") or {} for edge in connection.get("edges") or []]
     unpinned = [node for node in nodes if not node.get("timeline_pinned_user_ids")]
@@ -194,7 +188,6 @@ def parse_public_timeline(connection, limit):
         if not code:
             continue
         caption = ((node.get("caption") or {}).get("text") or "").strip()
-        images = [url for url in map(_best_image, (node.get("carousel_media") or [node])[:2]) if url]
         posts.append({
             "post_id": code,
             "url": f"https://www.instagram.com/p/{code}/",
@@ -202,7 +195,7 @@ def parse_public_timeline(connection, limit):
                 node.get("taken_at") or 0, timezone.utc
             ).isoformat(timespec="seconds"),
             "text": caption or "（純圖片貼文，內容見海報）",
-            "images": images,
+            **instagram_media(node),
         })
     user = next((node.get("user") for node in nodes if node.get("user")), None) or {}
     avatar = (user.get("hd_profile_pic_url_info") or {}).get("url") or user.get("profile_pic_url")
@@ -247,16 +240,6 @@ def _resolve_userid(L, username):
     return uid
 
 
-def _item_images(item, max_images=2):
-    nodes = item.get("carousel_media") or [item]
-    out = []
-    for node in nodes[:max_images]:
-        cands = (node.get("image_versions2") or {}).get("candidates") or []
-        if cands:
-            out.append(cands[0]["url"])
-    return out
-
-
 def fetch_instaloader(username, limit):
     """走 app 端點 api/v1/feed/user/<id>（同一組 cookie）；置頂貼文會排在前面，跳過後依時間取最新 limit 篇。
 
@@ -277,7 +260,7 @@ def fetch_instaloader(username, limit):
             "url": f"https://www.instagram.com/p/{it['code']}/",
             "posted_at": datetime.fromtimestamp(it.get("taken_at") or 0, timezone.utc).isoformat(timespec="seconds"),
             "text": caption or "（純圖片貼文，內容見海報）",
-            "images": _item_images(it),
+            **instagram_media(it),
         })
     avatar = (data.get("user") or (items[0].get("user") if items else {}) or {}).get("profile_pic_url")
     return avatar, posts
@@ -437,6 +420,7 @@ def main():
                 save_avatar(f"ig_{username}", avatar_url)
             fresh = []
             for p in posts:
+                save_post_media(source_id, p)
                 if seen.has(source_id, p["post_id"]):
                     continue
                 fresh.append({

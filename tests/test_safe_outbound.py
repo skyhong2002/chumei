@@ -1,4 +1,5 @@
 """Network-free SSRF regression tests, including DNS rebinding and browser loads."""
+import errno
 import io
 import socket
 import sys
@@ -52,6 +53,25 @@ class SafeOutboundTests(unittest.TestCase):
         self.assertEqual(pool.urlopen.call_args.kwargs["headers"]["Host"], "example.com")
         self.assertFalse(pool.urlopen.call_args.kwargs["redirect"])
         pool.close.assert_called_once()
+
+    def test_media_get_can_use_another_pinned_address_after_connect_failure(self):
+        ipv6 = "2606:4700::1111"
+        ipv4 = "93.184.216.34"
+        answers = [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", (ipv6, 443, 0, 0)), *dns(ipv4)]
+        unavailable, available = mock.Mock(), mock.Mock()
+        failure = urllib3.exceptions.NewConnectionError(None, "no route")
+        failure.__cause__ = OSError(errno.ENETUNREACH, "no route")
+        unavailable.urlopen.side_effect = failure
+        available.urlopen.return_value = response(b"image")
+        with mock.patch.object(so.socket, "getaddrinfo", return_value=answers) as lookup, \
+             mock.patch.object(so.urllib3, "HTTPSConnectionPool", side_effect=[unavailable, available]) as pool:
+            result = so.get("https://example.com/picture.jpg", connect_fallback=True)
+        self.assertEqual(result.content, b"image")
+        lookup.assert_called_once()
+        self.assertEqual([call.args for call in pool.call_args_list], [(ipv6,), (ipv4,)])
+        for call in pool.call_args_list:
+            self.assertEqual(call.kwargs["assert_hostname"], "example.com")
+            self.assertEqual(call.kwargs["server_hostname"], "example.com")
 
     def test_empty_path_with_query_uses_valid_origin_form(self):
         pool = mock.Mock()
