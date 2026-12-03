@@ -1922,6 +1922,7 @@ KIND_LABEL = {"club": "社團", "gov": "自治組織", "dept": "系所", "unit":
 ORG_API_SCHEMA_VERSION = 1
 ORG_API_ITEM_LIMIT = 12       # 每個單位公開幾則最新貼文
 ORG_API_SCAN_LIMIT = 60       # 合併跨平台重複貼文前最多看幾則
+ORG_API_YEAR_ARCHIVES = {465}  # 竹韻官網需要近一年的公開貼文存檔
 ORG_API_TITLE_LIMIT = 120
 ORG_API_EXCERPT_LIMIT = 280
 ORG_MEDIA_FETCH_DAYS = 7  # 舊貼文使用已保存的附件，並由來源再次抓取時補齊
@@ -1954,14 +1955,17 @@ def _org_api_media(members, media_for):
             for matches in attachments.values() for item in matches]
 
 
-def org_api_items(ordered, post_time, media_for):
+def org_api_items(ordered, post_time, media_for, *, since=None):
     """單位最新貼文（新到舊）；同一篇在 IG／FB／Threads 各貼一次只算一則。"""
     groups = []
-    for post in ordered[:ORG_API_SCAN_LIMIT]:
+    candidates = ordered if since is not None else ordered[:ORG_API_SCAN_LIMIT]
+    for post in candidates:
         url = str(post.get("url") or "")
         text = _org_api_text(post)
         published = _iso_dt(post_time(post))
         if post.get("platform") not in ORG_API_PLATFORM or not url.startswith("https://") or not published:
+            continue
+        if since is not None and published < since:
             continue
         if not text and not media_for(post):
             continue
@@ -1969,7 +1973,7 @@ def org_api_items(ordered, post_time, media_for):
         group = next((g for g in groups if norm and _feed_same_post(norm, g["norm"])), None)
         if group:
             group["members"].append(post)
-        elif len(groups) < ORG_API_ITEM_LIMIT:
+        elif since is not None or len(groups) < ORG_API_ITEM_LIMIT:
             groups.append({"norm": norm, "members": [post]})
     items = []
     for group in groups:
@@ -2128,7 +2132,8 @@ def org_pages(entries, events):
         def post_key(p):
             return post_publication_time(p, now_text, records.get((p["source_id"], p["post_id"])))
         ordered = sorted(posts.values(), key=post_key, reverse=True)
-        write_org_api(ent, org_api_items(ordered, post_key, media_for), now_text)
+        archive_since = _iso_dt(now_text) - timedelta(days=365) if ent["id"] in ORG_API_YEAR_ARCHIVES else None
+        write_org_api(ent, org_api_items(ordered, post_key, media_for, since=archive_since), now_text)
         if posts:
             shown = ordered[:30]
 
