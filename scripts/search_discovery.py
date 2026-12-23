@@ -56,7 +56,8 @@ def _hub_rows(events, hub, now):
         key=sort_key)
 
 
-def build_search_pages(site, events, now, base_url, page_shell, render_row):
+def build_search_pages(site, events, now, base_url, page_shell, render_row, timed_rows=None):
+    """timed_rows：把定時活動整組轉成 HTML（依日期分組）；沒給就逐列輸出。"""
     paths = []
     for hub in HUBS:
         rows = _hub_rows(events, hub, now)
@@ -65,7 +66,7 @@ def build_search_pages(site, events, now, base_url, page_shell, render_row):
             ("期間活動", [e for e in rows if is_period_event(e)])) if group]
         listing = ("".join(
             f'<h2 class="event-section-title">{label} · {len(group)} 場</h2>'
-            f'<div class="event-rows">{"".join(render_row(e) for e in group)}</div>'
+            f'<div class="event-rows">{timed_rows(group) if timed_rows and label == "定時活動" else "".join(render_row(e) for e in group)}</div>'
             for label, group in groups)
             or '<p class="empty">目前沒有即將舉行的活動，歡迎到<a href="/events/">活動總覽</a>看看。</p>')
         content = (

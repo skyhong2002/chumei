@@ -2795,12 +2795,13 @@ def place_label(e):
 def _day_heading(day, today):
     """app.js dayHeading()：今天／明天加註，其餘寫日期與星期。"""
     label = f"{day.month}/{day.day}（{'日一二三四五六'[(day.weekday() + 1) % 7]}）"
-    near = {0: "今天", 1: "明天"}.get((day - today).days)
+    near = {0: "今天", 1: "明天"}.get((day - today).days) if today else None
     return f"<strong>{near}</strong> {label}" if near else f"<strong>{label}</strong>"
 
 
-def event_day_groups(events, now):
-    """定時活動依日期分組：[(標題 HTML, 該日活動)]；已開始且還沒結束的跨日活動歸在「進行中」。"""
+def event_day_groups(events, now, near=True):
+    """定時活動依日期分組：[(標題 HTML, 該日活動)]；已開始且還沒結束的跨日活動歸在「進行中」。
+    near=False 給不會由 app.js 重繪的頁面：不寫「今天／明天」，下次建站前過了午夜也不會寫錯。"""
     groups, order = {}, []
     for e in events:
         start, end = _iso_dt(e["start_at"]).astimezone(TZ_TAIPEI), _iso_dt(e.get("end_at"))
@@ -2811,7 +2812,15 @@ def event_day_groups(events, now):
             order.append(key)
         groups[key].append(e)
     order.sort(key=lambda key: key != "ongoing")  # 進行中排最前，其餘維持時間順序
-    return [("<strong>進行中</strong>" if key == "ongoing" else _day_heading(key, now.date()), groups[key]) for key in order]
+    return [("<strong>進行中</strong>" if key == "ongoing" else _day_heading(key, now.date() if near else None), groups[key]) for key in order]
+
+
+def day_rows_html(events, now, near=True):
+    """定時活動列：每天一個標題，列上只留時刻。"""
+    return "".join(
+        f'<h3 class="event-day">{heading}<span>{len(group)} 場</span></h3>'
+        + "".join(_ev_list_row(e, group="ongoing" if "進行中" in heading else "day") for e in group)
+        for heading, group in event_day_groups(events, now, near))
 
 
 def _ev_list_row(e, group=None):
@@ -2884,10 +2893,7 @@ def prerender_events(events):
 
     rows.sort(key=lambda e: (sort_time(e), e["start_at"], e["title"]))
     timed, periods = [e for e in rows if not is_period_event(e)], [e for e in rows if is_period_event(e)]
-    body = ((f'<h2 class="event-section-title">定時活動 · {len(timed)} 場</h2>' + "".join(
-        f'<h3 class="event-day">{heading}<span>{len(group)} 場</span></h3>'
-        + "".join(_ev_list_row(e, group="ongoing" if "進行中" in heading else "day") for e in group)
-        for heading, group in event_day_groups(timed, now)) if timed else "")
+    body = ((f'<h2 class="event-section-title">定時活動 · {len(timed)} 場</h2>' + day_rows_html(timed, now) if timed else "")
         + (f'<h2 class="event-section-title">期間活動 · {len(periods)} 場</h2>'
            + "".join(_ev_list_row(e) for e in periods) if periods else "")) or \
         ('<div class="empty-state"><p class="empty-state-title">沒有符合條件的活動</p>'
@@ -3243,7 +3249,8 @@ def main():
     prerender_calendar(events)
     prerender_stories()
     from search_discovery import build_search_pages, write_search_sitemap
-    hub_paths = build_search_pages(SITE, events, build_now, BASE_URL, page_shell, _ev_list_row)
+    hub_paths = build_search_pages(SITE, events, build_now, BASE_URL, page_shell, _ev_list_row,
+                                   timed_rows=lambda rows: day_rows_html(rows, build_now, near=False))
     canonicalize_shared_shell()
     version_static_assets()
 

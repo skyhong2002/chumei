@@ -2823,3 +2823,25 @@ details.privacy-note p { margin: 0; line-height: 1.7; }
   .filter-row-search .feed-filters-panel .filter-row { padding: 6px 0; border-top: 1px solid var(--color-border-subtle); }
   .filter-row-search .feed-filters-panel .fchip { height: 36px; }
 }
+/* ---------- 待確認清單 ---------- */
+.quality-page { max-width: 900px; }
+.quality-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 16px 0; }
+.quality-metrics > div { padding: 12px 14px; border: 1px solid var(--color-border-subtle); border-radius: var(--radius-md); background: var(--color-surface-raised); }
+.quality-metrics dt { font-size: 0.85rem; color: var(--color-text-secondary); }
+.quality-metrics dd { margin: 2px 0 0; font-size: 1.4rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.quality-metrics small { font-size: 0.9rem; font-weight: 500; color: var(--color-text-secondary); }
+.quality-notes summary { min-height: 44px; display: inline-flex; align-items: center; cursor: pointer; font-weight: 600; color: var(--color-text-brand); }
+.quality-notes p { margin: 0 0 10px; color: var(--color-text-secondary); font-size: 0.92rem; }
+.quality-count { margin: 20px 0 4px; font-size: 1.15rem; }
+.quality-page > ol { list-style: none; margin: 0; padding: 0; }
+.quality-page > ol > li { padding: 18px 0; border-top: 1px solid var(--color-border-subtle); overflow-wrap: anywhere; }
+.quality-when { margin: 0; font-size: 0.875rem; color: var(--color-text-secondary); }
+.quality-page > ol h2 { margin: 2px 0 8px; font-size: 1.1rem; line-height: 1.5; }
+.quality-page > ol ul { margin: 0 0 12px; padding: 0; list-style: none; display: grid; gap: 6px; }
+.quality-page > ol ul li { padding-left: 12px; border-left: 3px solid var(--color-warning-text); }
+.quality-page > ol ul strong { display: block; font-size: 0.92rem; font-weight: 600; line-height: 1.6; }
+.quality-page > ol ul span { font-size: 0.85rem; color: var(--color-text-secondary); line-height: 1.6; display: block; }
+.quality-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.quality-actions .btn { min-height: 40px; font-size: 0.875rem; padding: 0 14px; }
+.hub-list .event-day { top: 0; }
+@media (max-width: 700px) { .hub-list .event-day { top: 54px; } .quality-metrics { gap: 8px; } .quality-metrics > div { padding: 10px; } }

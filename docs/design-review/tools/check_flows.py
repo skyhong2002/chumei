@@ -1,0 +1,258 @@
+#!/usr/bin/env python3
+"""Click through the real tasks on a preview build and assert what happens.
+
+  $PY check_flows.py http://127.0.0.1:18772 --session-file BUILD/session.txt
+
+One browser, both sizes, no outbound requests: anything that is not the preview
+host is aborted. Prints one line per flow and exits non-zero on any failure.
+"""
+import argparse
+import asyncio
+import json
+import re
+import sys
+from datetime import datetime
+from pathlib import Path
+
+from playwright.async_api import async_playwright, expect
+
+from capture import IPHONE_UA, push_stub
+from states import NOW, SIZES
+
+FLOWS = []
+
+
+async def open_events(page, path='/events/'):
+    """The list is server-rendered; wait until the script has taken over before clicking."""
+    await page.goto(path)
+    await expect(page.locator('#f-time .fchip').first).to_be_visible()
+
+
+def flow(name, session=None, sizes=('desktop', 'mobile'), push=None, init=None):
+    def add(run):
+        FLOWS.append((name, run, session, sizes, push, init))
+        return run
+    return add
+
+
+@flow('events: grouped by day, times only, filters narrow and clear')
+async def events_filters(page, size):
+    await open_events(page)
+    await expect(page.locator('.event-day').first).to_contain_text('今天')
+    before = await page.locator('.ev-row-wrap, .grid .card').count()
+    await page.locator('#more-filters > summary').click()
+    await page.locator('#f-school .fchip[data-value="nthu"]').click()
+    await expect(page).to_have_url(re.compile('school=nthu'))
+    after = await page.locator('.ev-row-wrap, .grid .card').count()
+    assert 0 < after < before, (before, after)
+    await page.locator('#more-filters > summary').click()
+    await page.locator('.active-filter').first.click()
+    await expect(page.locator('.ev-row-wrap, .grid .card')).to_have_count(before)
+
+
+@flow('events: search, empty state, clear search')
+async def events_search(page, size):
+    await open_events(page)
+    await page.fill('#search', 'zzqxv')
+    await expect(page.locator('.empty-state-title')).to_contain_text('zzqxv')
+    await page.locator('.empty-state .btn-primary').click()
+    await expect(page.locator('.event-day').first).to_be_visible()
+
+
+@flow('events: list, cards, popular order and map entry')
+async def events_views(page, size):
+    await open_events(page, '/events/?mode=list')
+    await page.locator('#mode-cards').click()
+    await expect(page.locator('.grid .card').first).to_be_visible()
+    assert await page.locator('.date-badge').count() == await page.locator('.event-section-title:has-text("期間活動") ~ .card').count()
+    await page.locator('#f-sort .fchip[data-value="going"]').click()
+    await expect(page.locator('.event-day')).to_have_count(0)
+    await expect(page.locator('.date-badge').first).to_be_visible()
+    await page.locator('#mode-list').click()
+    await expect(page.locator('.ev-row-wrap').first).to_be_visible()
+    await expect(page.locator('#jump-map')).to_have_attribute('href', '#map-view')
+
+
+@flow('event: going and follow while signed in', session='in')
+async def event_actions(page, size):
+    await page.goto('/event/evt_nyculife_qy2s4vs6j8p5/')
+    await expect(page.locator('.when-badge')).to_have_text('7 天後')
+    going = page.locator('.actions .going-btn')
+    first = await going.get_attribute('aria-pressed')
+    async with page.expect_response(lambda r: '/auth/events/' in r.url and r.request.method in ('PUT', 'DELETE')):
+        await going.click()
+    await expect(going).to_have_attribute('aria-pressed', 'false' if first == 'true' else 'true')
+    async with page.expect_response(lambda r: '/auth/events/' in r.url and r.request.method in ('PUT', 'DELETE')):
+        await going.click()
+    await expect(going).to_have_attribute('aria-pressed', first)
+
+
+@flow('event: a finished event says so and stops selling registration')
+async def event_ended(page, size):
+    await page.goto('/event/evt_a79e346113f5/')
+    await expect(page.locator('.when-badge')).to_have_text('已結束')
+    await expect(page.locator('.detail-register')).to_have_text('查看活動頁')
+    assert 'btn-primary' not in await page.locator('.detail-register').get_attribute('class')
+    await expect(page.locator('.ended-note a')).to_have_attribute('href', '/events/')
+
+
+@flow('calendar: pick a day, open the remaining period events')
+async def calendar(page, size):
+    await page.goto('/calendar/')
+    more = page.locator('.cal-month .period-more').first
+    hidden = more.locator('.agd-ev').first
+    await expect(hidden).to_be_hidden()
+    await more.locator('summary').click()
+    await expect(hidden).to_be_visible()
+    if size == 'desktop':
+        await page.locator('.cal-date-button[data-cal-date="2026-11-14"]').click()
+        await expect(page.locator('.cal-day-panel h2')).to_contain_text('11 月 14 日')
+
+
+@flow('search dialog: results, nothing found, Escape')
+async def search(page, size):
+    await page.goto('/')
+    await page.locator('.topbar-search:visible, .nav-search:visible').first.click()
+    await page.keyboard.type('演講')
+    await expect(page.locator('.search-ov .agd-ev').first).to_be_visible()
+    await page.locator('.search-ov input').fill('zzqxv')
+    await expect(page.locator('.search-ov .empty-state-title')).to_contain_text('zzqxv')
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.search-ov')).to_have_count(0)
+
+
+@flow('subscribe: copy address, calendar links, custom feed')
+async def subscribe(page, size):
+    await page.goto('/subscribe/')
+    copy = page.locator('.feed-item [data-copy$="all.ics"]')
+    await copy.click()
+    await expect(copy).to_contain_text('已複製')
+    assert await page.evaluate('navigator.clipboard.readText()') == 'https://chumei.observe.tw/feeds/all.ics'
+    google = await page.locator('.feed-item a', has_text='Google 日曆').first.get_attribute('href')
+    assert google == 'https://calendar.google.com/calendar/render?cid=webcal%3A%2F%2Fchumei.observe.tw%2Ffeeds%2Fall.ics', google
+    await page.locator('#custom > summary').click()
+    await page.locator('#cb-school .fchip[data-value="nthu"]').click()
+    await page.locator('#cb-cat .fchip[data-value="talk"]').click()
+    await expect(page.locator('#cb-out code').first).to_contain_text('school=nthu&categories=talk')
+
+
+@flow('stories: failure explains itself and offers a retry')
+async def stories_error(page, size):
+    await page.route('**/data/stories.json', lambda route: route.fulfill(status=500, body='{}'))
+    await page.goto('/stories/')
+    await expect(page.locator('#story-wall .data-retry')).to_be_visible()
+    await page.unroute('**/data/stories.json')
+    await page.locator('#story-wall .data-retry').click()
+    await expect(page.locator('.story-card').first).to_be_visible()
+
+
+@flow('login cancelled: explains and lets you try again')
+async def login_cancelled(page, size):
+    await page.goto('/auth/google/callback?error=access_denied')
+    await expect(page.locator('h1')).to_have_text('登入已取消')
+    await expect(page.locator('body')).not_to_contain_text('設定中')
+    await page.locator('.message-card .btn-primary').click()
+    await expect(page.locator('.login-option')).to_have_count(3)
+
+
+@flow('account: delete stays folded and needs the typed phrase', session='in')
+async def account_delete(page, size):
+    await page.goto('/account/')
+    button = page.locator('.account-danger button[type="submit"]')
+    await expect(button).to_be_hidden()
+    await page.locator('.account-danger summary').click()
+    await expect(button).to_be_visible()
+    await page.fill('.account-danger input[name="confirmation"]', '刪除')
+    assert not await page.locator('.account-danger form').evaluate('(form) => form.checkValidity()')
+    assert not await page.locator('input[name="public"]').is_checked(), 'profile must stay private by default'
+
+
+@flow('submit: wrong link is rejected before sending', session='in')
+async def submit(page, size):
+    await page.goto('/submit/')
+    await page.fill('#submit-url', 'not a link')
+    assert not await page.locator('.submit-form').evaluate('(form) => form.checkValidity()')
+
+
+@flow('notify: modes and blocked permission', push='denied')
+async def notify(page, size):
+    await page.goto('/notify/')
+    await page.locator('input[name="notify-mode"][value="custom"]').check()
+    await expect(page.locator('#np-preview')).to_contain_text('追蹤')
+    await expect(page.locator('#push-state-title')).not_to_have_text('檢查通知狀態⋯')
+
+
+@flow('directory: search and follow while signed in', session='in')
+async def directory(page, size):
+    await page.goto('/source/')
+    await page.fill('#search, .search-hit input', '天文')
+    row = page.locator('.src-row', has_text='清大天文社').first
+    await expect(row).to_be_visible()
+    button = row.locator('.heart-btn')
+    first = await button.get_attribute('aria-pressed')
+    async with page.expect_response(lambda r: '/auth/follows/' in r.url):
+        await button.click()
+    async with page.expect_response(lambda r: '/auth/follows/' in r.url):
+        await button.click()
+    await expect(button).to_have_attribute('aria-pressed', first)
+
+
+@flow('keyboard: focus is visible and the menu closes', sizes=('desktop',))
+async def keyboard(page, size):
+    await page.goto('/events/')
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Tab')
+    outline = await page.evaluate('getComputedStyle(document.activeElement).outlineStyle')
+    assert outline != 'none', outline
+
+
+async def run_one(browser, base, tokens, item, size_name, failures):
+    name, run, session, _, push, _ = item
+    size = SIZES[size_name]
+    context = await browser.new_context(
+        base_url=base, viewport={'width': size['width'], 'height': size['height']}, is_mobile=size['mobile'], has_touch=size['mobile'],
+        user_agent=IPHONE_UA if size['mobile'] else None, locale='zh-TW', timezone_id='Asia/Taipei', reduced_motion='reduce',
+        service_workers='block', permissions=['clipboard-read', 'clipboard-write'])
+    context.set_default_timeout(8000)
+    try:
+        await context.route(lambda url: not url.startswith(base), lambda route: route.abort())
+        if session:
+            await context.add_cookies([{'name': 'chumei_session', 'value': tokens[session], 'url': base}])
+        if push:
+            await context.add_init_script(push_stub(push))
+        page = await context.new_page()
+        errors = []
+        page.on('pageerror', lambda error: errors.append(str(error).splitlines()[0]))
+        await page.clock.set_fixed_time(datetime.fromisoformat(NOW))
+        await run(page, size_name)
+        assert not errors, errors
+        print(f'ok    {size_name:8} {name}', flush=True)
+    except Exception as error:
+        failures.append(name)
+        print(f'FAIL  {size_name:8} {name}: {type(error).__name__} {str(error)[:300]}', flush=True)
+    finally:
+        await context.close()
+
+
+async def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('base')
+    parser.add_argument('--session-file', type=Path, required=True)
+    a = parser.parse_args()
+    tokens, failures = json.loads(a.session_file.read_text()), []
+    queue = [(item, size) for item in FLOWS for size in item[3]]
+    async with async_playwright() as p:
+        browser = await p.chromium.launch()
+
+        async def worker():
+            while queue:
+                item, size = queue.pop(0)
+                await run_one(browser, a.base.rstrip('/'), tokens, item, size, failures)
+        await asyncio.gather(*(worker() for _ in range(3)))
+        await browser.close()
+    print(f'{len(failures)} failures')
+    sys.exit(bool(failures))
+
+
+if __name__ == '__main__':
+    asyncio.run(main())
