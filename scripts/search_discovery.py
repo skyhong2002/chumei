@@ -3,6 +3,7 @@ import hashlib
 import html
 import json
 import re
+from urllib.parse import urlencode
 from datetime import timedelta
 from xml.etree import ElementTree as ET
 
@@ -74,6 +75,7 @@ def build_search_pages(site, events, now, base_url, page_shell, render_row, time
             f'<h1>{html.escape(hub["title"])}</h1>'
             f'<p>{html.escape(hub["desc"])}</p>'
             + hub_links(hub["slug"])
+            + f'<p class="hub-adjust"><a class="btn" href="/events/?{urlencode({"school": hub["school"]} if hub["school"] else {"cat": hub["category"]})}">搜尋或加上時間、類型條件</a></p>'
             + "</section>"
             f'<section class="hub-list" aria-label="活動列表">{listing}</section>')
         path = f'/events/{hub["slug"]}/'

@@ -848,6 +848,13 @@ def event_ics(e, now=None):
     return "\r\n".join(l for l in lines if l)
 
 
+def write_event_ics(path, e, now=None):
+    """單場活動的 .ics（活動頁「加入行事曆」用）；時間讀不出來就不產生。"""
+    body = event_ics(e, now)
+    if body:
+        path.write_text(ics_calendar(body, e["title"], url=f"{BASE_URL}/event/{e['id']}/"))
+
+
 def write_ics(path, events, name, now=None):
     now = now or datetime.now(TZ_TAIPEI)
     body = "\r\n".join(filter(None, (event_ics(e, now) for e in events if event_has_not_ended(e, now))))
@@ -1345,7 +1352,9 @@ def detail_page(e, org=None, org_sections=(), alt_posts=(), related=(), with_tim
     map_action_label = "查看約略位置（非實際會場）" if (e.get("geo") or {}).get("approximate") else "在地圖上看"
     primary_actions = "".join(filter(None, [
         f'<a class="btn btn-primary detail-register" href="{esc(e["registration_url"])}" rel="noopener">報名／活動頁</a>' if e.get("registration_url") else None,
-        f'<a class="btn detail-gcal" href="{gcal}" rel="noopener">加入 Google 日曆</a>' if gcal else None,
+        (f'<details class="btn-menu detail-gcal"><summary class="btn">加入行事曆</summary><div class="btn-menu-list">'
+         f'<a href="{gcal}" rel="noopener">Google 日曆</a>'
+         f'<a href="/event/{e["id"]}/event.ics">Apple 行事曆、Outlook</a></div></details>') if gcal else None,
         # 原始貼文統一列在資訊列（含帳號／平台／日期），不另設按鈕
         (f'<button class="btn going-btn going-btn-label" data-event-id="{e["id"]}" '
          f'data-event-title="{esc(e["title"])}" aria-pressed="false" '
@@ -2067,7 +2076,7 @@ def org_pages(entries, events):
         past = sorted([e for e in evs if not event_has_not_ended(e, now)], key=lambda e: e["start_at"], reverse=True)
         past = [e for i, e in enumerate(past) if i < 20 or (event_end(e) and event_end(e) >= recent_cutoff)]
 
-        def ev_row(e):
+        def ev_row(e, going=False):
             # Keep the rendered date stable across builds; location remains on a second line.
             # 跨日活動寫起訖日，免得看起來像已經過了的單日活動。
             spans_days = (e.get("end_at") or "")[:10] > e["start_at"][:10]
@@ -2077,7 +2086,7 @@ def org_pages(entries, events):
                     f'<span class="org-ev-date">{esc(when)}</span>'
                     f'<span class="org-ev-main"><span class="org-ev-title">{esc(e["title"])}</span>'
                     + (f'<span class="org-ev-where">{esc(where)}</span>' if where else '')
-                    + '</span></a></li>')
+                    + '</span></a>' + (going_btn(e, "org-ev-going") if going else "") + '</li>')
 
         avatar = (f'<img class="org-avatar" src="{esc(ent["avatar"])}" alt="">' if ent.get("avatar")
                   else '<span class="org-avatar src-avatar-fallback av-' + esc(ent["school"]) + '">'
@@ -2123,7 +2132,7 @@ def org_pages(entries, events):
             # 有跨日活動時標題才提「進行中」；只看活動本身的起訖，不隨建站時刻改變。
             heading = "進行中與即將舉行" if any((e.get("end_at") or "")[:10] > e["start_at"][:10] for e in upcoming) else "即將舉行"
             left.append(f'<h2>{heading}（{len(upcoming)}）</h2><ul class="org-evs">'
-                        + "".join(ev_row(e) for e in upcoming) + "</ul>")
+                        + "".join(ev_row(e, going=True) for e in upcoming) + "</ul>")
         if past:
             # 全部留在頁面裡（站內連結與搜尋收錄不變），較舊的收合起來
             left.append('<h2>過往活動</h2><ul class="org-evs">' + "".join(ev_row(e) for e in past[:8]) + "</ul>"
@@ -2220,8 +2229,8 @@ def source_page(events, entries):
 <p class="src-count-line"><span id="src-count" aria-live="polite">共收錄 {len(entries)} 個單位。</span></p>
 <p>以兩校 114 學年度官方社團名冊為底，加上竹梅監測中的公告與社群帳號。還沒有公開帳號的單位也列出；知道它們的 IG／FB，歡迎<a href="/submit/">回報給我們</a>。</p></section>
 <section class="filters" aria-label="名錄篩選">
-  <div class="filter-row"><span class="label">學校</span><span id="sf-school" class="fgroup"></span>
-    <span class="search-hit"><input id="search" type="search" placeholder="搜尋社團、單位…" aria-label="搜尋名錄"></span></div>
+  <label class="search-hit filter-search"><input id="search" type="search" placeholder="搜尋社團、單位…" aria-label="搜尋名錄"></label>
+  <div class="filter-row"><span class="label">學校</span><span id="sf-school" class="fgroup"></span></div>
   <div class="filter-row"><span class="label">狀態</span><span id="sf-status" class="fgroup"></span></div>
   <div class="filter-row"><span class="label">類型</span><span id="sf-kind" class="fgroup"></span></div>
   <div class="filter-row"><span class="label">標籤</span><span id="sf-tag" class="fgroup"></span></div>
@@ -2839,6 +2848,13 @@ def event_day_groups(events, now, near=True):
     return [("<strong>進行中</strong>" if key == "ongoing" else _day_heading(key, now.date() if near else None), groups[key]) for key in order]
 
 
+def going_btn(e, extra_class):
+    """「我會去」圖示按鈕；文字由 CSS 寫在圖示下方，狀態由 app.js 同步。"""
+    return (f'<button class="going-btn {extra_class}" data-event-id="{esc(e["id"])}" data-event-title="{esc(e["title"])}" '
+            f'aria-pressed="false" aria-label="我會去：{esc(e["title"])}" title="我會去：{esc(e["title"])}">{FEED_ICON["ticket"]}'
+            '<span class="sr-only going-state-label">我會去</span><span class="going-count" hidden></span></button>')
+
+
 def day_rows_html(events, now, near=True):
     """定時活動列：每天一個標題，列上只留時刻。"""
     return "".join(
@@ -2873,7 +2889,7 @@ def _ev_list_row(e, group=None):
         when = "至 " + fmt_dt(e["end_at"], True)[5:]
     row_heart = (heart_btn(e["org_id"], e.get("org_name") or e.get("organizer") or "", "ev-row-heart")
                  if e.get("org_id") else "")
-    return (f'<div class="ev-row-wrap">{row_heart}'
+    return (f'<div class="ev-row-wrap">{going_btn(e, "ev-row-going")}{row_heart}'
             f'<a class="ev-row ev-row-{esc(sch or "")}" href="/event/{e["id"]}/">{thumb}'
             f'<span class="evr-main"><span class="evr-when"><span class="evr-date">{esc(when)}</span>{chips}</span>'
             f'<span class="evr-title">{esc(e["title"])}</span>'
@@ -2917,8 +2933,9 @@ def prerender_events(events):
 
     rows.sort(key=lambda e: (sort_time(e), e["start_at"], e["title"]))
     timed, periods = [e for e in rows if not is_period_event(e)], [e for e in rows if is_period_event(e)]
-    body = ((f'<h2 class="event-section-title">定時活動 · {len(timed)} 場</h2>' + day_rows_html(timed, now) if timed else "")
-        + (f'<h2 class="event-section-title">期間活動 · {len(periods)} 場</h2>'
+    more = f'<a href="#period-events">另有期間活動 {len(periods)} 場 ↓</a>' if periods else ""
+    body = ((f'<h2 class="event-section-title">定時活動 · {len(timed)} 場{more}</h2>' + day_rows_html(timed, now) if timed else "")
+        + (f'<h2 class="event-section-title" id="period-events">期間活動 · {len(periods)} 場</h2>'
            + "".join(_ev_list_row(e) for e in periods) if periods else "")) or \
         ('<div class="empty-state"><p class="empty-state-title">沒有符合條件的活動</p>'
          '<p class="empty-state-body">試著放寬篩選，或把時間改成「全部」，也會列出已經結束的活動。</p>'
@@ -3259,6 +3276,7 @@ def main():
                               "label": (f'{ent2["name"]}（{plat}{when}）' if ent2 else plat + when.lstrip("，"))})
         d = SITE / "event" / e["id"]
         d.mkdir(parents=True, exist_ok=True)
+        write_event_ics(d / "event.ics", e, build_now)
         related = related_events(e, events)
         (d / "index.html").write_text(detail_page(
             e, org=org, org_sections=org_sections, alt_posts=alt_posts, related=related,

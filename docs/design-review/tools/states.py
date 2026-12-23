@@ -86,7 +86,7 @@ STATES = [
     s('quality', '/quality/'),
     s('events-list', '/events/?mode=list'),
     s('events-cards', '/events/?mode=cards'),
-    s('events-filters-open', '/events/', click=['#more-filters > summary']),
+    s('events-filters-open', '/events/', click=['#more-filters > summary'], viewport_only=True),
     s('events-going-empty', '/events/?going=on', session='new'),
     s('event-review', '/event/evt_3298210fad3c/'),
     s('event-ended', '/event/evt_a79e346113f5/'),

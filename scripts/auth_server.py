@@ -1667,10 +1667,14 @@ def _account_columns(sections: list[str]) -> str:
 
 
 def _submissions_html(items: list[dict], notice: str | None, user_id: str | None, nycu_ok: bool, google_ok: bool, *, nthu_ok: bool = False) -> str:
-    alert = ""
+    alert, field_error, invalid = "", "", ""
     if notice in SUBMIT_NOTICES:
         text, is_error = SUBMIT_NOTICES[notice]
-        alert = f'<p class="submit-notice{" is-error" if is_error else ""}" role="status">{html.escape(text)}</p>'
+        if notice in ("invalid", "self") and user_id:  # 連結本身的問題寫在欄位下面
+            field_error = f'<p class="field-error" id="submit-url-error" role="alert">{html.escape(text)}</p>'
+            invalid = ' aria-invalid="true"'
+        else:
+            alert = f'<p class="submit-notice{" is-error" if is_error else " is-ok" if notice == "ok" else ""}" role="status">{html.escape(text)}</p>'
     rows = [
         _submission_item_html(it, bool(user_id) and it.get("user_id") == user_id)
         for it in items
@@ -1682,9 +1686,10 @@ def _submissions_html(items: list[dict], notice: str | None, user_id: str | None
     )
     if user_id:
         form = f"""
-        <form method="post" action="/auth/submissions" class="submit-form">
+        <form method="post" action="/auth/submissions" class="submit-form" data-keep="submit">
           <label class="submit-label" for="submit-url">連結</label>
-          <input id="submit-url" class="submit-input" type="url" name="url" required inputmode="url" placeholder="貼上貼文或帳號主頁網址" aria-describedby="submit-url-hint" autocomplete="off">
+          <input id="submit-url" class="submit-input" type="url" name="url" required inputmode="url" placeholder="貼上貼文或帳號主頁網址" aria-describedby="{'submit-url-error ' if invalid else ''}submit-url-hint" autocomplete="off"{invalid}>
+          {field_error}
           <p class="submit-hint" id="submit-url-hint">例如 https://www.instagram.com/p/… 或公告頁網址</p>
           <label class="submit-label" for="submit-note">備註（選填，只有你和站長看得到）</label>
           <input id="submit-note" class="submit-input" type="text" name="note" maxlength="{MAX_NOTE_LENGTH}" placeholder="例如：主辦是清大天文社、活動在 9/20">
@@ -1784,7 +1789,7 @@ def _saved_feeds_html(feeds: list[dict], configured: bool) -> str:
             <a class="account-bind" href="/subscribe/?edit={feed_id}#custom">編輯 →</a></div>
           <div class="account-cal-row saved-feed-links">
             <input readonly value="{ics_url}" aria-label="{name} 行事曆網址" onclick="this.select()">
-            <a class="btn" href="{webcal}">Apple 日曆</a>
+            <a class="btn" href="{webcal}">Apple 行事曆</a>
             <a class="btn" href="https://calendar.google.com/calendar/render?cid={quote(webcal, safe='')}" target="_blank" rel="noopener">Google 日曆</a>
             <button class="btn saved-feed-copy" type="button" data-copy="{rss_url}">複製 RSS</button>
           </div>
@@ -1972,6 +1977,7 @@ def _account_html(
     deletion_token: str = "",
     return_to: str = "/account/",
     message_ok: bool = False,
+    field_errors: dict[str, str] | None = None,
 ) -> str:
     """帳號設定 /account/：個人檔案、登入方式、行事曆、回報、登出。未登入＝登入頁。"""
     sections = []
@@ -1979,17 +1985,27 @@ def _account_html(
         handle = html.escape(user.get("handle") or "")
         name = html.escape(user.get("display_name") or "竹梅使用者")
         public = bool(user.get("profile_public", 0))
+        errors = field_errors or {}
+
+        def field_error(field: str) -> tuple[str, str]:
+            if field not in errors:
+                return "", ""
+            return (f' aria-invalid="true" aria-describedby="{field}-error"',
+                    f'<span class="field-error" id="{field}-error" role="alert">{html.escape(errors[field])}</span>')
+
+        name_attrs, name_error = field_error("display_name")
+        handle_attrs, handle_error = field_error("handle")
         # ---- 個人檔案
         sections.append(f"""<section class="account-card account-section">
         <h2>個人檔案</h2>
         <p class="account-hint" role="status">目前個人頁：<strong>{'公開，任何人都能查看' if public else '不公開，只有你能查看'}</strong>。你可以隨時在下方調整並儲存。</p>
         <div class="profile-row">{_avatar_html(user)}<div><strong>{name}</strong><span class="profile-handle">@{handle}</span></div>
           <a class="account-bind" href="/@{handle}">查看個人頁 →</a></div>
-        <form method="post" action="/auth/profile" class="account-profile-form">
-          <label><span>顯示名稱</span><input name="display_name" maxlength="80" required value="{name}"></label>
+        <form method="post" action="/auth/profile" class="account-profile-form" data-keep="profile">
+          <label><span>顯示名稱</span><input name="display_name" maxlength="80" required value="{name}"{name_attrs}>{name_error}</label>
           <label><span>帳號代號</span><span class="account-handle-input"><span class="at">@</span>
             <input name="handle" maxlength="20" pattern="[a-z0-9_]{{3,20}}" required autocapitalize="off" autocorrect="off"
-            spellcheck="false" value="{handle}"></span></label>
+            spellcheck="false" value="{handle}"{handle_attrs}></span>{handle_error}</label>
           <p class="account-hint">代號限小寫英數與底線，3–20 字，全站唯一；個人頁網址是 chumei.observe.tw/@代號。</p>
           <label class="account-check"><input type="checkbox" name="public" value="1"{' checked' if public else ''}>
             <span>我同意公開個人頁<small>任何人都能看到你的名稱、代號、頭像、追蹤單位與即將參加的活動，包括之後新增的追蹤與參加標記；Email 不會公開。取消勾選並儲存後，個人頁與頭像只有你自己看得到。追蹤與參加總人數仍會匿名計入。</small></span></label>
@@ -2593,6 +2609,9 @@ def create_app(
                 "message": (LINK_MESSAGES.get(request.query_params.get("link") or "")
                             or PROFILE_MESSAGES.get(request.query_params.get("profile") or "")
                             or PROFILE_MESSAGES.get(request.query_params.get("feeds") or "")),
+                "field_errors": {field: PROFILE_MESSAGES[code] for code, field in
+                                 (("handle_taken", "handle"), ("bad_handle", "handle"), ("bad_name", "display_name"))
+                                 if request.query_params.get("profile") == code},
                 "message_ok": (request.query_params.get("link") in OK_CODES
                                or request.query_params.get("profile") in OK_CODES
                                or request.query_params.get("feeds") in OK_CODES),

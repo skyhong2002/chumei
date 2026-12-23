@@ -4,7 +4,7 @@ from datetime import datetime
 import html
 import json
 import re
-from urllib.parse import urlencode, urlparse
+from urllib.parse import quote, urlencode, urlparse
 
 from chumei_lib import TZ_TAIPEI
 from event_time import event_datetime, event_has_not_ended
@@ -108,13 +108,14 @@ def build_quality_report(events, generated_at, now=None):
         priority = ("undated" if start is None else "historical_review" if not event_has_not_ended(event, now)
                     else "next_7_days" if (start - now).total_seconds() <= 7 * 86400 else "later")
         rows.append({"id": event["id"], "title": event.get("title") or "未命名活動",
-                     "start_at": event.get("start_at"), "priority": priority,
+                     "start_at": event.get("start_at"), "ongoing": bool(start and start < now and priority != "historical_review"), "priority": priority,
                      "event_url": f'/event/{event["id"]}/' if start else None,
                      "source_url": public_url((event.get("source") or {}).get("url")),
                      "source_timezone": event.get("source_timezone"),
                      "unverified_times": (event.get("extraction") or {}).get("unverified_times"),
                      "issues": issues, "report_url": report_url(event, issues)})
     rows.sort(key=lambda r: ({"next_7_days": 0, "undated": 1, "later": 2, "historical_review": 3}[r["priority"]],
+                             r["ongoing"],  # 還沒開始的先核對，才來得及幫到要去的人
                              event_datetime(r["start_at"]) or now, r["id"]))
     physical = [e for e in active if e.get("campus") != "online"]
     required = [e for e in active if e.get("registration_required") is True or e.get("reg") == "required"]
@@ -125,6 +126,13 @@ def build_quality_report(events, generated_at, now=None):
                 "exact_location": {"available": sum(bool(e.get("geo")) and not e["geo"].get("approximate") for e in physical), "total": len(physical)},
                 "registration_link": {"available": sum(bool(public_url(e.get("registration_url"))) for e in required), "total": len(required)},
             }, "items": rows}
+
+
+def correction_mail(row):
+    """不需要 GitHub 帳號的更正方式；收件地址與「關於竹梅」頁相同。"""
+    body = (f'活動：{row["title"]}\nhttps://chumei.observe.tw{row["event_url"] or "/quality/"}\n\n'
+            '正確的場地、時間或報名連結：\n\n公開公告的網址：\n')
+    return "mailto:sky.cs14@nycu.edu.tw?" + urlencode({"subject": f'竹梅資料更正：{row["title"]}', "body": body}, quote_via=quote)
 
 
 def render_quality_page(report, page_shell):
@@ -142,15 +150,15 @@ def render_quality_page(report, page_shell):
 
     rows = []
     for row in report["items"]:
-        issues = "".join(f'<li><strong>{esc(i["message"])}</strong><span>{esc(i["reason"])}'
+        issues = "".join(f'<li><strong>{esc(i["message"])}</strong><span>{esc("來源尚未核對，還沒有人比對過原公告" if i["reason"].startswith("來源尚未核對") else i["reason"])}'
                          + (f'（{esc(i.get("note"))}）' if i.get("note") else '')
                          + (f' <a href="{esc(i["evidence_url"])}" rel="noopener">核對證據</a>' if i.get("evidence_url") else '') + '</span></li>' for i in row["issues"])
         title = esc(row["title"])
         if row["event_url"]:
             title = f'<a href="{esc(row["event_url"])}">{title}</a>'
         links = f'<a class="btn" href="{esc(row["source_url"])}" rel="noopener">查看原公告</a>' if row["source_url"] else '<span class="src-desc">尚無來源連結</span>'
-        rows.append(f'<li id="{esc(row["id"])}"><p class="quality-when">{when(row["start_at"])}</p><h2>{title}</h2><ul>{issues}</ul>'
-                    f'<div class="quality-actions">{links}<a class="btn" href="{esc(row["report_url"])}" rel="noopener">回報更正（GitHub）</a></div></li>')
+        rows.append(f'<li id="{esc(row["id"])}"><p class="quality-when">{when(row["start_at"])}{" 起，進行中" if row["ongoing"] else ""}</p><h2>{title}</h2><ul>{issues}</ul>'
+                    f'<div class="quality-actions">{links}<a class="btn" href="{esc(correction_mail(row))}">寄信提供資料</a><a class="quality-github" href="{esc(row["report_url"])}" rel="noopener">用 GitHub 回報</a></div></li>')
     content = f'''<section class="quality-page"><section class="hero"><h1>活動資料待確認清單</h1>
 <p>這些活動還缺場地、地圖位置或報名連結。知道答案的話，歡迎附上公開公告幫忙補上；竹梅不會自己猜。</p></section>
 <dl class="quality-metrics" aria-label="尚未結束的活動中，資料齊全的場數">{metrics}</dl>

@@ -45,7 +45,12 @@ async def events_filters(page, size):
     await expect(page).to_have_url(re.compile('school=nthu'))
     after = await page.locator('.ev-row-wrap, .grid .card').count()
     assert 0 < after < before, (before, after)
-    await page.locator('#more-filters > summary').click()
+    done = page.locator('#more-filters .sheet-done')
+    await expect(done).to_have_text(f'看 {after} 場活動')
+    box = await done.bounding_box()
+    assert box['y'] + box['height'] <= SIZES[size]['height'], f'the way out of the filter panel must stay on screen: {box}'
+    await done.click()
+    await expect(page.locator('#more-filters')).not_to_have_attribute('open', '')
     await page.locator('.active-filter').first.click()
     await expect(page.locator('.ev-row-wrap, .grid .card')).to_have_count(before)
 
@@ -64,7 +69,7 @@ async def events_views(page, size):
     await open_events(page, '/events/?mode=list')
     await page.locator('#mode-cards').click()
     await expect(page.locator('.grid .card').first).to_be_visible()
-    assert await page.locator('.date-badge').count() == await page.locator('.event-section-title:has-text("期間活動") ~ .card').count()
+    assert await page.locator('.date-badge').count() == await page.locator('#period-events ~ .card').count()
     await page.locator('#f-sort .fchip[data-value="going"]').click()
     await expect(page.locator('.event-day')).to_have_count(0)
     await expect(page.locator('.date-badge').first).to_be_visible()
@@ -73,10 +78,41 @@ async def events_views(page, size):
     await expect(page.locator('#jump-map')).to_have_attribute('href', '#map-view')
 
 
+@flow('events: heading shortcuts act as filters and show their state')
+async def events_hubs(page, size):
+    await open_events(page)
+    link = page.locator('.hero .feed-hub', has_text='清大活動')
+    await link.click()
+    await expect(page).to_have_url(re.compile('school=nthu'))
+    await expect(link).to_have_attribute('aria-current', 'true')
+    await link.click()
+    await expect(page).not_to_have_url(re.compile('school='))
+
+
+@flow('counts agree between the event list and the notification page')
+async def counts_agree(page, size):
+    await open_events(page, '/events/?time=upcoming')
+    listed = await page.locator('.ev-row-wrap').count()
+    await page.goto('/notify/')
+    await expect(page.locator('#np-preview b').nth(1)).to_have_text(str(listed))
+
+
+@flow('event: one-off calendar file and Google link')
+async def event_calendar(page, size):
+    await page.goto('/event/evt_nyculife_qy2s4vs6j8p5/')
+    await page.locator('.detail-gcal > summary').click()
+    links = page.locator('.detail-gcal .btn-menu-list a')
+    await expect(links).to_have_count(2)
+    file = await page.request.get(await links.nth(1).get_attribute('href'))
+    text = await file.text()
+    assert file.ok and text.count('BEGIN:VEVENT') == 1 and 'DTSTART;TZID=Asia/Taipei:20261119T180000' in text, text[:300]
+
+
 @flow('event: going and follow while signed in', session='in')
 async def event_actions(page, size):
-    await page.goto('/event/evt_nyculife_qy2s4vs6j8p5/')
-    await expect(page.locator('.when-badge')).to_have_text('7 天後')
+    # Both sizes share one account and run at the same time, so each toggles its own event.
+    await page.goto('/event/evt_nyculife_qy2s4vs6j8p5/' if size == 'desktop' else '/event/evt_9f1b235dfb82/')
+    await expect(page.locator('.when-badge')).to_have_text('7 天後' if size == 'desktop' else '6 天後')
     going = page.locator('.actions .going-btn')
     first = await going.get_attribute('aria-pressed')
     async with page.expect_response(lambda r: '/auth/events/' in r.url and r.request.method in ('PUT', 'DELETE')):
@@ -202,6 +238,20 @@ async def submit(page, size):
     await page.goto('/submit/')
     await page.fill('#submit-url', 'not a link')
     assert not await page.locator('.submit-form').evaluate('(form) => form.checkValidity()')
+    await page.fill('#submit-url', 'https://chumei.observe.tw/events/')
+    await page.locator('.submit-form button[type="submit"]').click()
+    await expect(page.locator('#submit-url-error')).to_be_visible()
+    await expect(page.locator('#submit-url')).to_have_value('https://chumei.observe.tw/events/')
+    await expect(page.locator('#submit-url')).to_be_focused()
+
+
+@flow('account: a taken handle is explained at the field and stays typed', session='in')
+async def handle_taken(page, size):
+    await page.goto('/account/')
+    await page.fill('input[name="handle"]', 'zhu_chen')
+    await page.locator('.account-profile-form button.btn-primary').click()
+    await expect(page.locator('#handle-error')).to_contain_text('已經有人用了')
+    await expect(page.locator('input[name="handle"]')).to_have_value('zhu_chen')
 
 
 @flow('notify: modes and blocked permission', push='denied')
@@ -217,8 +267,9 @@ async def notify(page, size):
 @flow('directory: search and follow while signed in', session='in')
 async def directory(page, size):
     await page.goto('/source/')
-    await page.fill('#search, .search-hit input', '天文')
-    row = page.locator('.src-row', has_text='清大天文社').first
+    name = '清大天文社' if size == 'desktop' else '清大圖書館'
+    await page.fill('#search', name)
+    row = page.locator('.src-row', has_text=name).first
     await expect(row).to_be_visible()
     button = row.locator('.heart-btn')
     first = await button.get_attribute('aria-pressed')

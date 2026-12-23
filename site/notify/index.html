@@ -277,7 +277,8 @@ button.btn.btn-primary{background:var(--color-action-primary)}
   }
   if(!Array.isArray(prefs.rules)) prefs.rules=[];
   prefs.rules=prefs.rules.map(normRule);
-  if(["all","following","custom"].indexOf(prefs.mode)<0){
+  var modeChosen=["all","following","custom"].indexOf(prefs.mode)>=0;
+  if(!modeChosen){
     prefs.mode=prefs.rules.length?"custom":((prefs.orgs||[]).length?"following":"all");
   }
 
@@ -497,6 +498,8 @@ button.btn.btn-primary{background:var(--color-action-primary)}
   }
   window.addEventListener("chumei-follow-change",function(){
     try{var s=JSON.parse(localStorage.getItem("push-prefs")||"null"); if(s) prefs.orgs=s.orgs||[];}catch(e){}
+    // 還沒自己選過範圍時，有追蹤單位就用推薦的「只看追蹤單位」
+    if(!modeChosen&&!subscribed&&!prefs.rules.length){ prefs.mode=(prefs.orgs||[]).length?"following":"all"; renderMode(); }
     renderOrgs(); renderPreview();
   });
   function renderMode(){
@@ -504,6 +507,7 @@ button.btn.btn-primary{background:var(--color-action-primary)}
       input.checked=input.value===prefs.mode;
     });
     var total=$("np-rule-total");
+    document.querySelector(".notify-recommended").hidden=!(prefs.orgs||[]).length;
     if(total) total.textContent=prefs.rules.length?(prefs.rules.length+" 組"):"尚未新增";
   }
   function renderPreview(){
@@ -511,7 +515,7 @@ button.btn.btn-primary{background:var(--color-action-primary)}
     if(!eventsLoaded){ el.textContent="正在計算符合的活動⋯"; return; }
     var n=upcoming.filter(anyMatch).length;
     var label=prefs.mode==="all"?"所有新活動":(prefs.mode==="following"?"追蹤單位":"追蹤單位與自訂條件");
-    el.innerHTML="目前選擇「<b>"+label+"</b>」：即將舉行的 <b>"+upcoming.length+"</b> 場活動中，約有 <b>"+n+"</b> 場符合。"
+    el.innerHTML="目前選擇「<b>"+label+"</b>」：還沒結束的 <b>"+upcoming.length+"</b> 場活動中，有 <b>"+n+"</b> 場符合。"
       +(prefs.mode==="following"&&!(prefs.orgs||[]).length?" 先新增追蹤單位，才會收到通知。":"");
   }
   function renderAll(){ renderMode(); renderRules(); renderPresets(); renderOrgs(); renderPreview(); }
@@ -520,6 +524,7 @@ button.btn.btn-primary{background:var(--color-action-primary)}
   document.querySelectorAll('input[name="notify-mode"]').forEach(function(input){
     input.addEventListener("change",function(){
       if(!input.checked) return;
+      modeChosen=true;
       prefs.mode=input.value;
       if(prefs.mode==="custom") $("notify-advanced").open=true;
       changed();
@@ -529,10 +534,8 @@ button.btn.btn-primary{background:var(--color-action-primary)}
 
   var eventsLoaded=false;
   fetch("/data/events-index.json").then(function(r){return r.json()}).then(function(d){
-    var today=new Date(); today.setHours(0,0,0,0);
-    upcoming=(d.events||[]).filter(function(e){
-      var ts=new Date(e.start_at).getTime(); return !isNaN(ts)&&ts>=today.getTime();
-    });
+    // 和活動總覽「未來全部」同一個口徑：還沒結束的都算，數字才對得起來
+    upcoming=(d.events||[]).filter(function(e){ return window.chumeiEventActive?window.chumeiEventActive(e):true; });
     eventsLoaded=true; catOptsCache=null; renderAll();
   }).catch(function(){ eventsLoaded=true; renderAll(); });
   renderAll();

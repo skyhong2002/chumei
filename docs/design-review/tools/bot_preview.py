@@ -56,6 +56,28 @@ def _query(site, case):
     return CASES[case]
 
 
+SIZE = {'xs': 13, 'sm': 14, 'md': 16, 'lg': 19}
+
+
+def _flex(node):
+    """Enough of LINE's Flex layout to judge wording and structure; not a pixel copy of the app."""
+    kind = node.get('type')
+    if kind == 'text':
+        grow = 'flex:0 0 auto' if node.get('flex') == 0 else ''
+        return (f'<div style="font-size:{SIZE[node.get("size", "md")]}px;font-weight:{700 if node.get("weight") == "bold" else 400};'
+                f'color:{node.get("color", "#111")};margin-top:{14 if node.get("margin") == "lg" else 0}px;line-height:1.45;{grow}">{html.escape(node["text"])}</div>')
+    if kind == 'separator':
+        return '<div style="border-top:1px solid #dfe3ea;margin-top:14px"></div>'
+    if kind == 'button':
+        return f'<div style="background:{node.get("color")};color:#fff;border-radius:8px;text-align:center;padding:11px;font-weight:600">{html.escape(node["action"]["label"])}</div>'
+    if kind == 'box':
+        row = node['layout'] == 'horizontal'
+        return (f'<div style="display:flex;flex-direction:{"row" if row else "column"};gap:{12 if row else 0}px;min-width:0;flex:{node.get("flex", 0) and "1 1 0" or "none"};'
+                f'margin-top:{10 if node.get("margin") == "md" else 0}px">' + ''.join(map(_flex, node['contents'])) + '</div>')
+    bubble = node['contents']
+    return f'<div class="msg" style="width:88%;padding:16px;white-space:normal">{_flex(bubble["body"])}<div style="margin-top:14px">{_flex(bubble["footer"])}</div></div>'
+
+
 def page(site, platform, case):
     import bot_core
     if platform == 'telegram':
@@ -68,11 +90,13 @@ def page(site, platform, case):
     if platform == 'line':
         import bot_line
         query = _query(site, case)
-        text = html.escape(bot_line.WELCOME if case == 'help' else bot_line.render(bot_core.answer(query)))
+        reply = bot_core.answer(query)
+        rich = getattr(bot_line, 'flex', lambda reply: None)(reply) if case != 'help' else None
+        text = html.escape(bot_line.WELCOME if case == 'help' else bot_line.render(reply))
         text = re.sub(r'(https://[^\s）]+)', r'<a>\1</a>', text)
         quick = ''.join(f'<span>{html.escape(i["action"]["label"])}</span>' for i in bot_line.QUICK_REPLY['items'])
         return _frame('line', '竹梅活動觀測站', 'LINE 官方帳號（示意外框）',
-                      f'<div class="msg out">{query}</div><div class="msg">{text}</div><div class="quick">{quick}</div>')
+                      f'<div class="msg out">{query}</div>{_flex(rich) if rich else f'<div class="msg">{text}</div>'}<div class="quick">{quick}</div>')
     events = _events(site)
     upcoming = [e for e in events if e['start_at'] >= '2026-11-13']
     if platform == 'channel':
