@@ -1963,6 +1963,9 @@
 
   // ---- 活動頁：距離現在多久；結束後說明狀態，報名不再是主要按鈕 ----
   function initDetailTiming() {
+    document.querySelectorAll(".detail-more [data-start]").forEach(function (link) {
+      if (!eventHasNotEnded({ start_at: link.dataset.start, end_at: link.dataset.end })) link.querySelector(".org-ev-date").insertAdjacentHTML("beforeend", ' <span class="ended-tag">已結束</span>');
+    });
     var detail = document.querySelector(".detail[data-start]");
     var when = detail && detail.querySelector(".meta-row dd");
     if (!when) return;
@@ -2469,6 +2472,11 @@
     if (venue && (e.campus === "other" || venue.indexOf(campus) === 0)) return venue;
     return [campus, venue].filter(Boolean).join(" ");
   }
+  // 校別一律寫字，色條只是輔助（build_site.py school_tag 同構）
+  function schoolTag(school) {
+    var name = { nthu: "清大", nycu: "陽明交大", both: "兩校", external: "校外" }[school];
+    return name ? '<span class="sch sch-' + esc(school) + '">' + name + "</span>" : "";
+  }
   function monthDay(d) { return (d.getMonth() + 1) + "/" + d.getDate() + "（" + "日一二三四五六"[d.getDay()] + "）"; }
   function clock(d) { return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); }
   function daysFromToday(d) {
@@ -2677,6 +2685,43 @@
       });
     }
 
+    // 手機：時間收成一個下拉、和三個捷徑排同一列；排序與檢視收進一個選單。
+    // 同組任務實測：第一場活動由 446px 提前到約 300px，只看清大仍是一下。
+    var timeSelect = null, viewSummary = null;
+    if (window.innerWidth <= 700 && chipGroups.time) {
+      timeSelect = document.createElement("select");
+      timeSelect.className = "time-select";
+      timeSelect.setAttribute("aria-label", "時間範圍");
+      timeSelect.addEventListener("change", function () { chipGroups.time.buttons[timeSelect.value].click(); });
+      var quickRow = document.createElement("div");
+      quickRow.className = "quick-row";
+      quickRow.appendChild(timeSelect);
+      hubLinks.forEach(function (link) { quickRow.appendChild(link); });
+      var timeRow = document.querySelector(".filter-row-time");
+      timeRow.parentNode.insertBefore(quickRow, timeRow);
+      var emptyHubs = document.querySelector(".hero .feed-hubs");
+      if (emptyHubs) emptyHubs.hidden = true;
+      var viewMenu = document.createElement("details");
+      viewMenu.className = "btn-menu view-menu";
+      viewMenu.innerHTML = '<summary class="btn"></summary><div class="btn-menu-list"></div>';
+      viewSummary = viewMenu.querySelector("summary");
+      var head = document.querySelector(".results-section .section-head .view-toggle").parentNode;
+      viewMenu.lastChild.appendChild(head.querySelector(".sort-toggle"));
+      viewMenu.lastChild.appendChild(head.querySelector(".view-toggle"));
+      head.appendChild(viewMenu);
+      viewMenu.addEventListener("click", function (event) { if (event.target.closest(".fchip")) viewMenu.open = false; });
+      document.addEventListener("click", function (event) { if (!viewMenu.contains(event.target)) viewMenu.open = false; });
+      document.body.classList.add("events-compact");
+    }
+    function syncCompact() {
+      if (!timeSelect) return;
+      timeSelect.innerHTML = (rangeLabel() ? '<option value="" selected>' + rangeLabel() + "</option>" : "") + chipGroups.time.options.map(function (o) {
+        var n = chipGroups.time.buttons[o[0]].querySelector(".fchip-count").textContent;
+        return '<option value="' + o[0] + '"' + (!rangeLabel() && state.time === o[0] ? " selected" : "") + ">" + (/^\d/.test(o[1]) ? "未來 " : "") + o[1] + (n ? "（" + n + "）" : "") + "</option>";
+      }).join("");
+      viewSummary.textContent = (state.sort === "going" ? "熱門" : "時間") + "・" + (displayMode === "list" ? "列表" : "卡片");
+    }
+
     // ---- 顯示模式：預設列表，可切換卡片；選擇記在 localStorage ----
     var displayMode = (function () {
       var p = params.get("mode");
@@ -2732,7 +2777,7 @@
         (e.extraction && e.extraction.needs_review ? '<span class="chip chip-review">待確認</span>' : "") +
         '</span><span class="evr-title">' + esc(e.title) + "</span>" +
         (where ? '<span class="evr-meta">' + esc(where) + "</span>" : "") +
-        (e.organizer ? '<span class="evr-org">' + esc(e.organizer) + "</span>" : "") + "</span></a></div>";
+        '<span class="evr-org">' + schoolTag(e.school) + esc(e.organizer || "") + "</span></span></a></div>";
     }
 
     var META_ICON = {
@@ -2996,6 +3041,11 @@
     }
     // 有搜尋字串時，最可能的下一步是換關鍵字或清除搜尋，而不是改時間。
     function noResults() {
+      if (!bundle.events.length) {
+        return '<div class="empty-state"><p class="empty-state-title">目前沒有收錄到活動</p>' +
+          '<p class="empty-state-body">不是你的篩選條件造成的。可能是新的公告還沒整理進來，也可能是資料更新中斷。</p>' +
+          '<div class="empty-state-actions"><a class="btn btn-primary" href="/status/">看資料更新狀態</a><a class="btn" href="/submit/">回報活動</a></div></div>';
+      }
       if (!state.q && state.going === "on") {
         return emptyState("還沒有加入「我會去」的活動", "在活動上按「我會去」，它會收在這裡，前一天也能收到提醒。", "/events/", "看接下來的活動");
       }
@@ -3050,7 +3100,8 @@
       }
       document.getElementById("count").textContent = "符合條件的活動共 " + list.length + " 場。";
       var listCount = document.getElementById("list-count");
-      if (listCount) listCount.textContent = list.length + " 場";
+      var periodCount = list.filter(isPeriodEvent).length;
+      if (listCount) listCount.innerHTML = list.length + " 場" + (periodCount && periodCount < list.length ? '<a href="#period-events">含 ' + periodCount + " 場期間活動 ↓</a>" : "");
       listEl.className = displayMode === "list" ? "event-rows" : "grid";
       listEl.innerHTML = list.length
         ? [["定時活動", list.filter(function (e) { return !isPeriodEvent(e); })],
@@ -3058,9 +3109,7 @@
             if (!group[1].length) return "";
             var item = displayMode === "list" ? listRow : card;
             var byDay = group[0] === "定時活動" && state.sort === "time" && state.time !== "all";
-            var periods = list.filter(isPeriodEvent).length;
-            return '<h2 class="event-section-title"' + (group[0] === "期間活動" ? ' id="period-events"' : "") + ">" + group[0] + ' · ' + group[1].length + ' 場' +
-              (group[0] === "定時活動" && periods ? '<a href="#period-events">另有期間活動 ' + periods + " 場 ↓</a>" : "") + "</h2>" +
+            return '<h2 class="event-section-title"' + (group[0] === "期間活動" ? ' id="period-events"' : "") + ">" + group[0] + ' · ' + group[1].length + " 場</h2>" +
               (byDay ? dayGroups(group[1]).map(function (g) {
                 return '<h3 class="event-day">' + g.title + "<span>" + g.events.length + " 場</span></h3>" +
                   g.events.map(function (e) { return item(e, g.kind); }).join("");
@@ -3068,6 +3117,7 @@
           }).join("")
         : noResults();
       updateChipCounts();
+      syncCompact();
       if (moreFilters) moreFilters.classList.toggle("fon", moreActive());
       Object.keys(chipGroups).forEach(function (key) {
         chipGroups[key].host.querySelectorAll(".fchip").forEach(function (x) {
@@ -3128,14 +3178,14 @@
       var first = new Date(), last = monthAt(monthsAfter + 1), html = "", t = todayStr(), firstDay = null;
       for (var d = new Date(first.getFullYear(), first.getMonth(), first.getDate()); d < last; d.setDate(d.getDate() + 1)) {
         var key = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
-        var n = (byDay[key] || []).length;
+        var n = openOn(key).length;
         if (n && !firstDay) firstDay = key;
         if (d.getDate() === 1 || !html) html += '<span class="cal-strip-month">' + (d.getMonth() + 1) + "月</span>";
         html += '<button type="button" data-strip-day="' + key + '"' + (n ? "" : " disabled") + ' aria-label="' + monthDay(d) + "，" + n + ' 場活動"><small>' +
           (key === t ? "今天" : "日一二三四五六"[d.getDay()]) + "</small><strong>" + d.getDate() + "</strong><i>" + (n || "") + "</i></button>";
       }
       dayStrip.innerHTML = html;
-      var keep = stripDay && (byDay[stripDay] || []).length ? stripDay : firstDay;  // 往下捲載入更多月份時不跳回今天
+      var keep = stripDay && openOn(stripDay).length ? stripDay : firstDay;  // 往下捲載入更多月份時不跳回今天
       if (keep) markStripDay(keep);
     }
     window.addEventListener("scroll", function () {
@@ -3157,7 +3207,6 @@
     quick.className = "cal-quick-filters";
     quick.setAttribute("aria-label", "常用篩選");
     calendarMain.querySelector(".filters").appendChild(quick);
-    var quickSelects = {};
     var state = { going: "all", follow: "all", school: "all", campus: "all", cat: "all", org: "all", reg: "all", fee: "all", q: "" };
     function followedOrg(id) { return !!(id && window.chumeiFollow && window.chumeiFollow.isFollowed(id)); }
     var params = new URLSearchParams(location.search);
@@ -3198,24 +3247,24 @@
     buildChips("f-org", [["all", "全部主辦"], ["official", "校方"], ["department", "系所"], ["club", "社團"], ["external", "校外"]], "org");
     buildChips("f-reg", [["all", "全部"], ["required", "需報名"], ["free", "自由入場"]], "reg");
     buildChips("f-fee", [["all", "全部"], ["free", "免費"], ["paid", "付費"]], "fee");
-    [ ["campus", "校區"], ["cat", "類型"] ].forEach(function (item) {
-      var label = document.createElement("label");
-      label.textContent = item[1] + " ";
-      var select = document.createElement("select");
-      select.setAttribute("aria-label", item[1]);
-      chipGroups[item[0]].options.forEach(function (opt) {
-        var option = document.createElement("option");
-        option.value = opt[0]; option.textContent = opt[1]; select.appendChild(option);
-      });
-      select.addEventListener("change", function () { state[item[0]] = select.value; redraw(); });
-      quickSelects[item[0]] = select; label.appendChild(select); quick.appendChild(label);
+    // 已選條件：和活動總覽同一種可逐一移除的標籤
+    var calActive = document.createElement("div");
+    calActive.className = "active-filters";
+    calActive.setAttribute("aria-label", "已選條件");
+    quick.appendChild(calActive);
+    calActive.addEventListener("click", function (event) {
+      var chip = event.target.closest(".active-filter");
+      if (chip) { state[chip.dataset.key] = "all"; redraw(); }
     });
-    var quickToggles = {};
-    [["follow", "已追蹤"], ["going", "我會去"]].forEach(function (item) {
-      var button = document.createElement("button"); button.className = "fchip"; button.textContent = item[1];
-      button.addEventListener("click", function () { state[item[0]] = state[item[0]] === "on" ? "all" : "on"; redraw(); });
-      quickToggles[item[0]] = button; quick.appendChild(button);
-    });
+    function renderCalActive() {
+      var on = Object.keys(state).filter(function (k) { return k !== "q" && state[k] !== "all"; });
+      calActive.hidden = !on.length;
+      calActive.innerHTML = on.length ? '<span class="active-filters-label">已選條件</span>' + on.map(function (k) {
+        var opt = chipGroups[k] && chipGroups[k].options.filter(function (o) { return o[0] === state[k]; })[0];
+        var text = opt ? opt[1] : state[k];
+        return '<button type="button" class="fchip active-filter" data-key="' + esc(k) + '" aria-label="移除條件：' + esc(text) + '">' + esc(text) + '<span aria-hidden="true" class="active-filter-x">×</span></button>';
+      }).join("") : "";
+    }
     var clearFilters = document.createElement("button"); clearFilters.className = "fchip"; clearFilters.textContent = "清除篩選";
     clearFilters.addEventListener("click", function () {
       Object.keys(state).forEach(function (key) { state[key] = key === "q" ? "" : "all"; });
@@ -3319,13 +3368,23 @@
       function over(e) { return e.end_at.slice(0, 10) < today ? 1 : 0; }  // 已結束的排最後
       events = events.slice().sort(function (a, b) { return over(a) - over(b) || a.end_at.localeCompare(b.end_at); });
       var rows = events.map(function (e) {
+          var done = over(e);
           return '<div class="agd-ev-row"><a class="agd-ev ev-' + esc(e.school) + '" href="/event/' + e.id + '/">' +
             '<span class="agd-when">' + periodLabel(e) + '</span><span class="agd-main"><span class="agd-title">' + esc(e.title) +
-            '</span></span></a>' + goingBtn(e, 'agd-ev-going') + '</div>';
+            '</span></span></a>' + (done ? '<span class="ended-tag">已結束</span>' : goingBtn(e, 'agd-ev-going')) + '</div>';
         });
       return '<section class="period-events" aria-label="期間活動"><h3>期間活動<span class="cal-month-n">' + events.length + ' 場</span></h3>' +
         rows.slice(0, PERIOD_SHOWN).join('') + (rows.length > PERIOD_SHOWN
           ? '<details class="period-more"><summary>再看 ' + (rows.length - PERIOD_SHOWN) + ' 場期間活動</summary>' + rows.slice(PERIOD_SHOWN).join('') + '</details>' : '') + '</section>';
+    }
+
+    function agendaRow(e, done) {
+      var where = placeLabel(e, labels);
+      return '<div class="agd-ev-row' + (done ? " is-ended" : "") + '"><a class="agd-ev ev-' + esc(e.school) + '" href="/event/' + e.id + '/">' +
+        '<span class="agd-when">' + (e.all_day ? "全天" : clock(new Date(e.start_at))) + "</span>" +
+        '<span class="agd-main"><span class="agd-title">' + esc(e.title) + "</span>" +
+        '<span class="agd-meta">' + schoolTag(e.school) + esc(where) + "</span></span></a>" +
+        (done ? '<span class="ended-tag">已結束</span>' : goingBtn(e, "agd-ev-going")) + "</div>";
     }
 
     function agendaMonthHtml(m) {
@@ -3342,26 +3401,28 @@
         var key = m.getFullYear() + "-" + String(m.getMonth() + 1).padStart(2, "0") + "-" + String(day).padStart(2, "0");
         var dayEvents = byDay[key] || [];
         if (!dayEvents.length) continue;
-        monthTotal += dayEvents.length;
+        // 今天已經結束的收合起來，場數也只算還能參加的；過去的日子照列並標明已結束
+        var done = dayEvents.filter(function (e) { return !eventHasNotEnded(e, now); });
+        var open = key === t ? dayEvents.filter(function (e) { return done.indexOf(e) < 0; }) : dayEvents;
+        monthTotal += open.length;
         var d = new Date(m.getFullYear(), m.getMonth(), day);
         var wd = "日一二三四五六"[d.getDay()];
         body += '<div class="agd-day' + (key === t ? " today" : "") + '" id="day-' + key + '">' +
           '<span class="agd-date">' + (m.getMonth() + 1) + "/" + day + "（" + wd + "）</span>" +
-          dayEvents.map(function (e) {
-            var ed = new Date(e.start_at);
-            var when = e.all_day ? "全天" : String(ed.getHours()).padStart(2, "0") + ":" + String(ed.getMinutes()).padStart(2, "0");
-            var where = placeLabel(e, labels);
-            return '<div class="agd-ev-row"><a class="agd-ev ev-' + esc(e.school) + '" href="/event/' + e.id + '/">' +
-              '<span class="agd-when">' + esc(when) + "</span>" +
-              '<span class="agd-main"><span class="agd-title">' + esc(e.title) + "</span>" +
-              (where ? '<span class="agd-meta">' + esc(where) + "</span>" : "") + "</span></a>" +
-              goingBtn(e, "agd-ev-going") + "</div>";
-          }).join("") + "</div>";
+          open.map(function (e) { return agendaRow(e, done.indexOf(e) >= 0); }).join("") +
+          (key === t && done.length ? '<details class="period-more"><summary>今天已結束的 ' + done.length + " 場</summary>" +
+            done.map(function (e) { return agendaRow(e, true); }).join("") + "</details>" : "") + "</div>";
       }
       return '<section class="cal-month" id="cal-' + m.getFullYear() + "-" + (m.getMonth() + 1) + '">' +
         '<h2 class="cal-month-title">' + m.getFullYear() + " 年 " + (m.getMonth() + 1) + " 月" +
         '<span class="cal-month-n">' + (startDay > 1 ? "今天起 " : "") + (monthTotal + periods.length) + " 場</span></h2>" +
         (body || (periods.length ? '' : '<p class="agd-empty">這個月（在目前篩選下）沒有活動。</p>')) + periodSection(periods) + "</section>";
+    }
+
+    // 某天的活動；今天只算還沒結束的，和活動總覽的場數一致
+    function openOn(key) {
+      var list = byDay[key] || [];
+      return key === todayStr() ? list.filter(function (e) { return eventHasNotEnded(e, now); }) : list;
     }
 
     function monthHtml(m) {
@@ -3385,7 +3446,7 @@
         }
         var key = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
         var cls = "cal-cell" + (key === t ? " today" : "");
-        var dayEvents = byDay[key] || [];
+        var dayEvents = openOn(key);
         monthTotal += dayEvents.length;
         var evs = dayEvents.slice(0, 2).map(function (e) {
           var ed = new Date(e.start_at);
@@ -3444,11 +3505,13 @@
     }, true);
 
     function renderDay(eventId) {
-      var events = byDay[selectedDay] || [];
+      var events = openOn(selectedDay);
+      var finished = (byDay[selectedDay] || []).filter(function (e) { return events.indexOf(e) < 0; });
       var date = new Date(selectedDay + "T12:00:00");
       dayPanel.scrollTop = 0;
       dayPanel.innerHTML = '<h2 tabindex="-1" aria-live="polite">' + (date.getMonth() + 1) + ' 月 ' + date.getDate() + ' 日（' + "日一二三四五六"[date.getDay()] + '）<span>' + events.length + ' 場</span></h2>' +
         (events.length ? events.map(function (e) {
+          var done = !eventHasNotEnded(e, now);
           var d = new Date(e.start_at);
           var time = e.all_day ? "全天" : String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
           var where = placeLabel(e, labels);
@@ -3456,10 +3519,11 @@
           var thumb = cover ? '<img class="cal-detail-thumb" src="' + esc(cover) + '" alt="" width="72" height="72" loading="lazy" decoding="async">' : "";
           var poster = cover ? '<a class="cal-detail-image" href="/event/' + esc(e.id) + '/"><img src="' + esc(cover) + '" alt="' + esc(e.title + "活動圖片") + '" loading="lazy" decoding="async"></a>' : "";
           return '<details class="cal-day-event ev-' + esc(e.school) + '" data-panel-event="' + esc(e.id) + '"' + (e.id === eventId ? ' open' : '') + '><summary><span class="cal-detail-time">' + time +
-            '</span><span><strong>' + esc(e.title) + '</strong><span data-cal-organizer="' + esc(e.id) + '">' + organizerHtml(e, false) + '</span><span class="cal-detail-meta">' + esc(where || "地點待確認") + '</span></span>' + thumb + '</summary>' +
+            '</span><span><strong>' + esc(e.title) + '</strong><span data-cal-organizer="' + esc(e.id) + '">' + organizerHtml(e, false) + '</span><span class="cal-detail-meta">' + schoolTag(e.school) + esc(where || "地點待確認") + '</span>' + (done ? '<span class="ended-tag">已結束</span>' : "") + '</span>' + thumb + '</summary>' +
             '<div class="cal-detail-body"><div data-cal-organizer="' + esc(e.id) + '" data-org-detail="true">' + organizerHtml(e, true) + '</div>' + poster +
-            (e.summary ? '<p>' + esc(e.summary) + '</p>' : '') + '<a href="/event/' + esc(e.id) + '/">完整活動資訊 →</a>' + goingBtn(e, "cal-detail-going") + '</div></details>';
-        }).join("") : '<p class="cal-day-empty">這天沒有符合條件的定時活動。</p>') + periodSection(periodsInRange(selectedDay, selectedDay));
+            (e.summary ? '<p>' + esc(e.summary) + '</p>' : '') + '<a href="/event/' + esc(e.id) + '/">完整活動資訊 →</a>' + (done ? "" : goingBtn(e, "cal-detail-going")) + '</div></details>';
+        }).join("") : '<p class="cal-day-empty">這天沒有' + (finished.length ? "還沒結束的" : "符合條件的") + '定時活動。</p>') +
+        (finished.length ? '<details class="period-more"><summary>已結束的 ' + finished.length + " 場</summary>" + finished.map(function (e) { return agendaRow(e, true); }).join("") + "</details>" : "") + periodSection(periodsInRange(selectedDay, selectedDay));
     }
     calEl.addEventListener("click", function (event) {
       var button = event.target.closest("[data-cal-date]");
@@ -3499,8 +3563,6 @@
       bundle.events.forEach(function (e) { byIdCal[e.id] = e; });
       indexEvents();
       updateChipCounts();
-      Object.keys(quickSelects).forEach(function (key) { quickSelects[key].value = state[key]; });
-      Object.keys(quickToggles).forEach(function (key) { quickToggles[key].setAttribute("aria-pressed", String(state[key] === "on")); });
       clearFilters.hidden = !moreActive() && !state.q;
       if (moreFilters) moreFilters.classList.toggle("fon", moreActive());
       var total = bundle.events.filter(function (e) { return fromThisMonth(e) && matches(e); }).length;
@@ -3515,7 +3577,8 @@
       renderStrip();
       renderDay();
       var count = document.getElementById("cal-count");
-      if (count) count.textContent = "目前篩選自本月起共 " + total + " 場活動。";
+      if (count) count.textContent = filtered ? "符合條件的活動共 " + total + " 場。" : "";
+      renderCalActive();
       var qs = new URLSearchParams();
       Object.keys(state).forEach(function (k) { if (state[k] && state[k] !== "all") qs.set(k, state[k]); });
       history.replaceState(null, "", qs.toString() ? "?" + qs.toString() : location.pathname);

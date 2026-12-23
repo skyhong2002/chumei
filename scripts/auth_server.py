@@ -1698,11 +1698,11 @@ def _submissions_html(items: list[dict], notice: str | None, user_id: str | None
     elif nycu_ok or google_ok or nthu_ok:
         btns = []
         if nycu_ok:
-            btns.append('<a class="btn account-action login-option" href="/auth/nycu/start?return_to=/submit/">用陽明交大帳號登入</a>')
+            btns.append('<a class="btn account-action login-option" href="/auth/nycu/start?return_to=/submit/">使用陽明交大帳號登入</a>')
         if nthu_ok:
-            btns.append('<a class="btn account-action login-option" href="/auth/nthu/start?return_to=/submit/">用清大帳號登入</a>')
+            btns.append('<a class="btn account-action login-option" href="/auth/nthu/start?return_to=/submit/">使用清大 NTHU 帳號登入</a>')
         if google_ok:
-            btns.append('<a class="btn account-action login-option" href="/auth/google/start?return_to=/submit/">用 Google 帳號登入</a>')
+            btns.append('<a class="btn account-action login-option" href="/auth/google/start?return_to=/submit/">使用 Google 帳號登入</a>')
         form = '<p class="login-lead">登入後回報連結</p><div class="login-options">' + "".join(btns) + "</div>"
     else:
         form = ""
@@ -2032,10 +2032,10 @@ def _account_html(
         rows = []
         nycu = by_provider.get("nycu")
         if nycu:
-            rows.append(f'<div><dt>學校帳號</dt><dd>{html.escape(nycu.get("subject") or "")}'
+            rows.append(f'<div><dt>陽明交大帳號</dt><dd>{html.escape(nycu.get("subject") or "")}'
                         f'{unlink_form("nycu")}</dd></div>')
         elif nycu_ok:
-            rows.append('<div><dt>學校帳號</dt><dd><a class="account-bind" '
+            rows.append('<div><dt>陽明交大帳號</dt><dd><a class="account-bind" '
                         'href="/auth/nycu/start?link=1">綁定陽明交大帳號 →</a></dd></div>')
         nthu = by_provider.get("nthu")
         if nthu:

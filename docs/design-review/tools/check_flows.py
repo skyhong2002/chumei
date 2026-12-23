@@ -25,7 +25,7 @@ FLOWS = []
 async def open_events(page, path='/events/'):
     """The list is server-rendered; wait until the script has taken over before clicking."""
     await page.goto(path)
-    await expect(page.locator('#f-time .fchip').first).to_be_visible()
+    await expect(page.locator('#f-time .fchip').first).to_be_attached()
 
 
 def flow(name, session=None, sizes=('desktop', 'mobile'), push=None, init=None):
@@ -67,13 +67,18 @@ async def events_search(page, size):
 @flow('events: list, cards, popular order and map entry')
 async def events_views(page, size):
     await open_events(page, '/events/?mode=list')
-    await page.locator('#mode-cards').click()
+    async def pick(selector):
+        if size == 'mobile':  # sort and view share one menu on phones
+            await page.locator('.view-menu > summary').click()
+        await page.locator(selector).click()
+
+    await pick('#mode-cards')
     await expect(page.locator('.grid .card').first).to_be_visible()
     assert await page.locator('.date-badge').count() == await page.locator('#period-events ~ .card').count()
-    await page.locator('#f-sort .fchip[data-value="going"]').click()
+    await pick('#f-sort .fchip[data-value="going"]')
     await expect(page.locator('.event-day')).to_have_count(0)
     await expect(page.locator('.date-badge').first).to_be_visible()
-    await page.locator('#mode-list').click()
+    await pick('#mode-list')
     await expect(page.locator('.ev-row-wrap').first).to_be_visible()
     await expect(page.locator('#jump-map')).to_have_attribute('href', '#map-view')
 
@@ -81,7 +86,7 @@ async def events_views(page, size):
 @flow('events: heading shortcuts act as filters and show their state')
 async def events_hubs(page, size):
     await open_events(page)
-    link = page.locator('.hero .feed-hub', has_text='清大活動')
+    link = page.locator('.feed-hub', has_text='清大活動')
     await link.click()
     await expect(page).to_have_url(re.compile('school=nthu'))
     await expect(link).to_have_attribute('aria-current', 'true')
@@ -123,6 +128,18 @@ async def event_actions(page, size):
     await expect(going).to_have_attribute('aria-pressed', first)
 
 
+@flow('phone: first event and the register button are on the first screen', sizes=('mobile',))
+async def first_screen(page, size):
+    await open_events(page)
+    first = await page.locator('.ev-row-wrap').first.bounding_box()
+    assert first['y'] < 320, first
+    for event in ('evt_nyculife_qy2s4vs6j8p5', 'evt_3298210fad3c'):
+        await page.goto(f'/event/{event}/')
+        box = await page.locator('.detail-register').bounding_box()
+        nav = await page.locator('.site-nav').bounding_box()
+        assert box['y'] + box['height'] <= nav['y'] + 1, (event, box, nav)
+
+
 @flow('event: a finished event says so and stops selling registration')
 async def event_ended(page, size):
     await page.goto('/event/evt_a79e346113f5/')
@@ -140,7 +157,10 @@ async def events_range(page, size):
     await expect(page.locator('.active-filter').first).to_contain_text('11/16–11/22')
     days = await page.locator('.event-day strong').all_text_contents()
     assert days and all(d.startswith(tuple(f'11/{n}' for n in range(16, 23))) or d == '進行中' for d in days), days
-    await page.locator('#f-time .fchip[data-value="7d"]').click()
+    if size == 'mobile':
+        await page.locator('.time-select').select_option('7d')
+    else:
+        await page.locator('#f-time .fchip[data-value="7d"]').click()
     await expect(page).not_to_have_url(re.compile('from='))
 
 
@@ -163,6 +183,7 @@ async def calendar(page, size):
     await expect(hidden).to_be_hidden()
     await more.locator('summary').click()
     await expect(hidden).to_be_visible()
+    await expect(page.locator('summary', has_text='已結束的 1 場').first).to_be_visible()
     if size == 'mobile':
         await page.evaluate('window.scrollTo(0, 0)')
         await page.locator('[data-strip-day="2026-11-20"]').click()
