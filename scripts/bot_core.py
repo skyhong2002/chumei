@@ -224,13 +224,14 @@ def describe(q):
     return " ".join(parts) or "接下來"
 
 
-_SITE_TIME = {"今天": "24h", "明天": "3d", "後天": "3d", "這週": "7d", "這週末": "7d", "下週": "30d", "這個月": "30d"}
-
-
 def site_url(q):
-    """帶著同一組條件的活動總覽網址，讓「看更多」不用重新篩選。"""
-    params = {"time": _SITE_TIME.get(q["time"][2], "upcoming") if q["time"] else "upcoming",
-              "school": q["school"], "campus": q["campus"], "cat": q["category"], "q": q["keyword"]}
+    """帶著同一組條件（含起訖日）的活動總覽網址，點進去的場次和回覆一致。"""
+    params = {"school": q["school"], "campus": q["campus"], "cat": q["category"], "q": q["keyword"]}
+    if q["time"]:
+        start, end = q["time"][0], q["time"][1] - timedelta(days=1)  # end 是排除端點
+        params.update({"from": f"{start:%Y-%m-%d}", "to": f"{end:%Y-%m-%d}"})
+    else:
+        params["time"] = "upcoming"
     return f"{BASE_URL}/events/?" + urlencode({k: v for k, v in params.items() if v})
 
 

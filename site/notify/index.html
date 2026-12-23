@@ -104,6 +104,12 @@ button.btn.btn-primary{background:var(--color-action-primary)}
       <li>從<b>主畫面的竹梅圖示</b>打開，回到這一頁按「開啟推播」</li>
     </ol>
   </div>
+  <div class="push-guide" id="push-blocked-guide" hidden>
+    <b>重新允許通知</b>
+    <ol id="push-blocked-steps"></ol>
+    <button class="btn" type="button" onclick="location.reload()">我改好了，重新整理</button>
+    <p class="push-linked">不想改設定也沒關係：<a href="https://t.me/chumei_events" target="_blank" rel="noopener">Telegram 頻道</a>和<a href="/subscribe/#calendar">行事曆訂閱</a>都不需要通知權限。</p>
+  </div>
   <p class="push-preview" id="np-preview" aria-live="polite">正在計算符合的活動⋯</p>
   <p class="push-foot">
     <button class="fchip" id="push-test" hidden><span class="fchip-label">發送測試通知</span></button>
@@ -199,6 +205,7 @@ button.btn.btn-primary{background:var(--color-action-primary)}
   function setStatus(text,on){statusEl.textContent=text;statusEl.classList.toggle("on",!!on);}
   function showLinked(linked,notYet){
     var el=$("push-linked"); if(!el)return;
+    if(!$("push-blocked-guide").hidden){el.hidden=true;return;}
     el.hidden=false;
     el.innerHTML=linked
       ?(notYet?"已登入竹梅：開啟推播後這台裝置會自動綁定帳號──追蹤跨裝置同步；我會去的活動會在前一天提醒。"
@@ -534,7 +541,7 @@ button.btn.btn-primary{background:var(--color-action-primary)}
   function uiSubscribed(){
     subscribed=true;
     stateTitle.textContent="推播已開啟";
-    setStatus("推播已開啟──偏好改了會自動儲存。",true);
+    setStatus("這台裝置會收到通知；下面的設定改了會自動儲存。",true);
     toggle.hidden=true;testBtn.hidden=false;offBtn.hidden=false;
   }
   function uiUnsubscribed(){
@@ -543,6 +550,20 @@ button.btn.btn-primary{background:var(--color-action-primary)}
     setStatus("開啟後，只有符合你條件的新活動會通知你。");
     toggle.hidden=false;toggle.textContent="開啟推播";toggle.disabled=false;
     testBtn.hidden=true;offBtn.hidden=true;
+  }
+  // 通知被封鎖時按「開啟推播」不會有反應：直接說明原因、怎麼解除，以及不需要權限的替代方式
+  function uiBlocked(){
+    stateTitle.textContent="瀏覽器封鎖了竹梅的通知";
+    setStatus("你之前選過「封鎖」，要先在瀏覽器解除，這裡才能開啟。");
+    toggle.hidden=true;
+    var guide=$("push-blocked-guide");
+    guide.hidden=false;
+    $("push-blocked-steps").innerHTML=(isIOS
+      ?["打開 iPhone 的<b>設定</b> → <b>通知</b>","找到<b>竹梅</b>，開啟「允許通知」","回到這一頁重新整理"]
+      :/Android/.test(navigator.userAgent)
+        ?["點網址列左側的圖示 → <b>權限</b> → <b>通知</b>","改成<b>允許</b>","回到這一頁重新整理"]
+        :["點網址列左側的圖示，找到<b>通知</b>","改成<b>允許</b>","重新整理這一頁，再按「開啟推播」"]
+    ).map(function(step){return "<li>"+step+"</li>";}).join("");
   }
   function enable(){
     toggle.disabled=true;toggle.textContent="開啟中⋯";
@@ -564,7 +585,8 @@ button.btn.btn-primary{background:var(--color-action-primary)}
       showLinked(res.linked);
     }).catch(function(err){
       if(String(err.message)==="permission"){
-        setStatus("你封鎖了通知權限——要在瀏覽器設定裡重新允許才能開啟。");
+        if(Notification.permission==="denied"){toggle.disabled=false;uiBlocked();return;}
+        setStatus("還沒有允許通知。想開啟時再按一次，並在瀏覽器詢問時選「允許」。");
       }else{
         setStatus("開啟失敗（"+err.message+"），稍後再試一次。");
       }
@@ -600,6 +622,7 @@ button.btn.btn-primary{background:var(--color-action-primary)}
     return;
   }
   uiUnsubscribed();
+  if(Notification.permission==="denied") uiBlocked();
   fetch("/auth/me",{credentials:"same-origin"}).then(function(r){return r.json()}).then(function(me){
     if(!subscribed) showLinked(!!(me&&me.authenticated),true);
   }).catch(function(){});

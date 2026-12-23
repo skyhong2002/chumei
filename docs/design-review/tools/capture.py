@@ -104,7 +104,7 @@ async def capture_state(browser, base, out, tokens, size_name, state, metrics):
         if state.get('push'):
             await context.add_init_script(push_stub(state['push']))
             if state['push'] == 'on':
-                await context.route('**/push/*', lambda route: route.fulfill(json={'ok': True, 'subscribed': True, 'publicKey': 'x', 'subscribers': 128, 'total': 128}))
+                await context.route('**/push/*', lambda route: route.fulfill(json={'ok': True, 'subscribed': True, 'linked': True, 'publicKey': 'x', 'devices': 128}))
         page = await context.new_page()
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error).splitlines()[0]))

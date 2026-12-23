@@ -125,7 +125,7 @@ def main():
         if path == '/push/config':
             body = {'ok': True, 'publicKey': 'BPreviewOnlyPublicKeyNotUsedForDelivery000000000000000000000000000000000000000000000000'}
         elif path == '/push/stats':
-            body = {'ok': True, 'subscribers': 128, 'total': 128}
+            body = {'ok': True, 'devices': 128, 'subscribers': 128, 'total': 128}
         else:
             body = {'ok': True, 'subscribed': False}
         await JSONResponse(body)(scope, receive, send)

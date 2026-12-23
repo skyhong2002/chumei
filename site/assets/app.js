@@ -746,6 +746,7 @@
   var listEl = document.getElementById("event-list");
   var calEl = document.getElementById("cal-months");
   initDetailTiming();
+  initSoon();
   initStories();
   initSources();
   initFeed();
@@ -754,14 +755,27 @@
   var eventStatus = dataStatus(document.querySelector("main .filters") || listEl || calEl, "活動資料", {
     fallback: "下方是稍早整理的版本，篩選與搜尋要等資料載入後才能使用。"
   });
+  // 桌機月曆：伺服器先畫的是議程列表；載入中改放同尺寸的月曆骨架，失敗時才露出議程
+  var calSkeleton = null;
+  if (calEl && window.innerWidth > 700) {
+    calSkeleton = document.createElement("div");
+    calSkeleton.className = "cal-skeleton";
+    calSkeleton.setAttribute("aria-hidden", "true");
+    calSkeleton.innerHTML = new Array(36).join("<span></span>");
+    calEl.parentNode.insertBefore(calSkeleton, calEl);
+    calEl.hidden = true;
+  }
+  function endSkeleton() { if (calSkeleton) { calSkeleton.remove(); calEl.hidden = false; calSkeleton = null; } }
   loadEventIndex()
     .then(function (bundle) {
+      endSkeleton();
       eventStatus.done();
       if (listEl) initList(bundle);
       if (calEl) initCalendar(bundle);
     })
     .catch(function (err) {
       console.error("chumei init failed:", err);
+      endSkeleton();
       eventStatus.fail(err);
       var el = listEl || calEl;
       // SSR 已預渲染預設檢視；抓不到 events.json 就留著靜態內容
@@ -1890,6 +1904,21 @@
     });
   }
 
+  // ---- 首頁「接下來的活動」：伺服器先畫好，這裡拿掉已結束的、把日期換成今天／明天 ----
+  function initSoon() {
+    var soon = document.getElementById("home-soon");
+    if (!soon) return;
+    var shown = 0;
+    soon.querySelectorAll(".soon-card").forEach(function (card) {
+      var e = { start_at: card.dataset.start, end_at: card.dataset.end };
+      if (!eventHasNotEnded(e) || shown >= 8) { card.remove(); return; }
+      shown++;
+      var d = new Date(e.start_at), n = daysFromToday(d), day = card.querySelector(".soon-day");
+      if (day) day.textContent = d <= new Date() ? "進行中" : n === 0 ? "今天" : n === 1 ? "明天" : monthDay(d);
+    });
+    if (!shown) soon.hidden = true;
+  }
+
   // ---- 活動頁：距離現在多久；結束後說明狀態，報名不再是主要按鈕 ----
   function initDetailTiming() {
     var detail = document.querySelector(".detail[data-start]");
@@ -1907,6 +1936,9 @@
     detail.classList.add("is-ended");
     var register = detail.querySelector(".detail-register");
     if (register) { register.classList.remove("btn-primary"); register.textContent = "查看活動頁"; }
+    // 結束後不再邀請加入行程；已標記「我會去」的人仍看得到、也能移除
+    var calendarLink = detail.querySelector(".detail-gcal");
+    if (calendarLink) calendarLink.remove();
     var actions = detail.querySelector(".actions");
     if (actions) actions.insertAdjacentHTML("beforebegin", '<p class="ended-note">這場活動已經結束。<a href="/events/">看接下來的活動 →</a></p>');
   }
@@ -2434,10 +2466,16 @@
   // ---- 活動河道 ----
   function initList(bundle) {
     var labels = bundle.labels;
-    var state = { sort: "time", time: "7d", going: "all", follow: "all", school: "all", campus: "all", cat: "all", org: "all", reg: "all", fee: "all", q: "" };
+    var state = { sort: "time", time: "7d", going: "all", follow: "all", school: "all", campus: "all", cat: "all", org: "all", reg: "all", fee: "all", q: "", from: "", to: "" };
     function followedOrg(id) { return !!(id && window.chumeiFollow && window.chumeiFollow.isFollowed(id)); }
 
     var params = new URLSearchParams(location.search);
+    // from／to：指定起訖日（Bot 的「下週」「這週末」連結用），優先於時間選項
+    ["from", "to"].forEach(function (k) { if (/^\d{4}-\d{2}-\d{2}$/.test(params.get(k) || "")) state[k] = params.get(k); });
+    function rangeLabel() {
+      function short(day) { var p = day.split("-"); return Number(p[1]) + "/" + Number(p[2]); }
+      return !state.from && !state.to ? "" : state.from === state.to ? short(state.from) : (state.from ? short(state.from) : "") + "–" + (state.to ? short(state.to) : "");
+    }
     ["time", "going", "follow", "school", "campus", "cat", "org", "reg", "fee", "q"].forEach(function (k) {
       if (params.get(k)) state[k] = params.get(k);
     });
@@ -2457,10 +2495,11 @@
     var MORE_KEYS = ["going", "follow", "school", "campus", "cat", "org", "reg", "fee"];
     function renderActive() {
       var on = MORE_KEYS.filter(function (k) { return state[k] && state[k] !== "all"; });
+      if (rangeLabel()) on.unshift("range");
       activeBar.hidden = !on.length;
       activeBar.innerHTML = on.length ? '<span class="active-filters-label">已選條件</span>' + on.map(function (k) {
         var group = chipGroups[k], opt = group && group.options.filter(function (o) { return o[0] === state[k]; })[0];
-        var text = opt ? opt[1] : state[k];
+        var text = k === "range" ? rangeLabel() : opt ? opt[1] : state[k];
         return '<button type="button" class="fchip active-filter" data-key="' + esc(k) + '" aria-label="移除條件：' + esc(text) + '">' +
           esc(text) + '<span aria-hidden="true" class="active-filter-x">×</span></button>';
       }).join("") + (on.length > 1 ? '<button type="button" class="filter-expand active-filters-clear">全部清除</button>' : "") : "";
@@ -2468,7 +2507,8 @@
     activeBar.addEventListener("click", function (event) {
       var chip = event.target.closest(".active-filter"), clear = event.target.closest(".active-filters-clear");
       if (!chip && !clear) return;
-      (clear ? MORE_KEYS : [chip.dataset.key]).forEach(function (k) {
+      (clear ? MORE_KEYS.concat("range") : [chip.dataset.key]).forEach(function (k) {
+        if (k === "range") { state.from = state.to = ""; return; }
         state[k] = "all";
         var group = chipGroups[k];
         if (group) group.host.querySelectorAll(".fchip").forEach(function (x) { x.setAttribute("aria-pressed", String(x.dataset.value === "all")); });
@@ -2519,6 +2559,7 @@
         b.setAttribute("aria-pressed", String(state[key] === opt[0]));
         b.addEventListener("click", function () {
           state[key] = opt[0];
+          if (key === "time") state.from = state.to = "";
           host.querySelectorAll(".fchip").forEach(function (x) {
             x.setAttribute("aria-pressed", String(x.dataset.value === opt[0]));
           });
@@ -2531,7 +2572,10 @@
     function matches(e, overrideKey, overrideValue) {
       function value(key) { return overrideKey === key ? overrideValue : state[key]; }
       var timeRange = value("time");
-      if (timeRange !== "all") {
+      if ((state.from || state.to) && overrideKey !== "time") {
+        var first = (e.start_at || "").slice(0, 10), last = (e.end_at || "").slice(0, 10) || first;
+        if ((state.to && first > state.to) || (state.from && last < state.from)) return false;
+      } else if (timeRange !== "all") {
         var starts = new Date(e.start_at);
         if (!eventHasNotEnded(e, rangeStart)) return false;
         if (timeRange !== "upcoming") {
@@ -2576,7 +2620,7 @@
       });
     }
 
-    // ---- 顯示模式：手機預設 compact 列表、桌機預設卡片；選擇記在 localStorage ----
+    // ---- 顯示模式：預設列表，可切換卡片；選擇記在 localStorage ----
     var displayMode = (function () {
       var p = params.get("mode");
       if (p === "list" || p === "cards") return p;
@@ -2584,7 +2628,7 @@
         var s = localStorage.getItem("chumei-mode");
         if (s === "list" || s === "cards") return s;
       } catch (e) {}
-      return window.innerWidth <= 700 ? "list" : "cards";
+      return "list";  // 與伺服器先畫好的列表相同，載入完成時不跳版
     })();
     var modeBtns = { list: document.getElementById("mode-list"), cards: document.getElementById("mode-cards") };
     function syncModeBtns() {
@@ -2966,6 +3010,9 @@
         : noResults();
       updateChipCounts();
       if (moreFilters) moreFilters.classList.toggle("fon", moreActive());
+      chipGroups.time.host.querySelectorAll(".fchip").forEach(function (x) {
+        x.setAttribute("aria-pressed", String(!rangeLabel() && x.dataset.value === state.time));
+      });
       renderActive();
       renderMap(list);
       syncUrl(list.length);
@@ -2986,7 +3033,52 @@
     var calendarMain = calEl.closest("main");
     calendarMain.classList.add("calendar-explorer");
     var intro = calendarMain.querySelector(".hero p");
-    if (intro && intro.firstChild) intro.firstChild.textContent = "選日期看當天活動；往下捲可看更遠的月份。";
+    if (intro && intro.firstChild) intro.firstChild.textContent = "點日期看當天活動；往下捲可看更遠的月份。";
+    // 手機：橫向日期列，點一天就捲到那天；捲動清單時標出目前看到哪一天
+    var dayStrip = document.createElement("nav");
+    dayStrip.className = "cal-strip";
+    dayStrip.setAttribute("aria-label", "選擇日期");
+    calEl.parentNode.insertBefore(dayStrip, calEl);
+    dayStrip.addEventListener("click", function (event) {
+      var button = event.target.closest("[data-strip-day]");
+      var target = button && document.getElementById("day-" + button.dataset.stripDay);
+      if (!target) return;
+      markStripDay(button.dataset.stripDay);
+      stripLock = Date.now() + 900;
+      target.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    });
+    var stripLock = 0, stripDay = null;
+    function markStripDay(day) {
+      stripDay = day;
+      dayStrip.querySelectorAll("[data-strip-day]").forEach(function (b) {
+        var on = b.dataset.stripDay === day;
+        if (on && b.getAttribute("aria-current") !== "date") dayStrip.scrollTo({ left: b.offsetLeft - dayStrip.clientWidth / 2 + b.offsetWidth / 2, behavior: "auto" });
+        if (on) b.setAttribute("aria-current", "date"); else b.removeAttribute("aria-current");
+      });
+    }
+    function renderStrip() {
+      dayStrip.hidden = window.innerWidth > 700;
+      if (dayStrip.hidden) return;
+      var first = new Date(), last = monthAt(monthsAfter + 1), html = "", t = todayStr(), firstDay = null;
+      for (var d = new Date(first.getFullYear(), first.getMonth(), first.getDate()); d < last; d.setDate(d.getDate() + 1)) {
+        var key = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+        var n = (byDay[key] || []).length;
+        if (n && !firstDay) firstDay = key;
+        if (d.getDate() === 1 || !html) html += '<span class="cal-strip-month">' + (d.getMonth() + 1) + "月</span>";
+        html += '<button type="button" data-strip-day="' + key + '"' + (n ? "" : " disabled") + ' aria-label="' + monthDay(d) + "，" + n + ' 場活動"><small>' +
+          (key === t ? "今天" : "日一二三四五六"[d.getDay()]) + "</small><strong>" + d.getDate() + "</strong><i>" + (n || "") + "</i></button>";
+      }
+      dayStrip.innerHTML = html;
+      var keep = stripDay && (byDay[stripDay] || []).length ? stripDay : firstDay;  // 往下捲載入更多月份時不跳回今天
+      if (keep) markStripDay(keep);
+    }
+    window.addEventListener("scroll", function () {
+      if (dayStrip.hidden || Date.now() < stripLock) return;
+      var line = dayStrip.getBoundingClientRect().bottom + 12, current = null;
+      calEl.querySelectorAll(".agd-day[id]").forEach(function (day) { if (day.getBoundingClientRect().top <= line) current = day.id.slice(4); });
+      var top = dayStrip.querySelector("[data-strip-day]:not(:disabled)");
+      if (current || top) markStripDay(current || top.dataset.stripDay);
+    }, { passive: true });
     var layout = document.createElement("div");
     layout.className = "cal-layout";
     calEl.parentNode.insertBefore(layout, calEl);
@@ -3186,7 +3278,7 @@
         monthTotal += dayEvents.length;
         var d = new Date(m.getFullYear(), m.getMonth(), day);
         var wd = "日一二三四五六"[d.getDay()];
-        body += '<div class="agd-day' + (key === t ? " today" : "") + '">' +
+        body += '<div class="agd-day' + (key === t ? " today" : "") + '" id="day-' + key + '">' +
           '<span class="agd-date">' + (m.getMonth() + 1) + "/" + day + "（" + wd + "）</span>" +
           dayEvents.map(function (e) {
             var ed = new Date(e.start_at);
@@ -3228,16 +3320,16 @@
         var cls = "cal-cell" + (key === t ? " today" : "");
         var dayEvents = byDay[key] || [];
         monthTotal += dayEvents.length;
-        var evs = dayEvents.slice(0, 3).map(function (e) {
+        var evs = dayEvents.slice(0, 2).map(function (e) {
           var ed = new Date(e.start_at);
           var tt = e.all_day ? "" : String(ed.getHours()).padStart(2, "0") + ":" + String(ed.getMinutes()).padStart(2, "0");
           return '<button class="cal-preview ev-' + esc(e.school) + '" data-cal-date="' + key + '" data-cal-event="' + esc(e.id) + '" aria-label="' + esc((tt ? tt + " " : "") + e.title) + '">' +
-            (tt ? '<span class="cal-preview-time">' + tt + "</span>" : "") + '<span>' + esc(e.title) + "</span></button>";
+            '<span class="cal-preview-title">' + (tt ? '<b class="cal-preview-time">' + tt + "</b> " : "") + esc(e.title) + "</span></button>";
         }).join("");
         cells += '<div class="' + cls + (key === selectedDay ? " selected" : "") + '" data-day="' + key + '">' +
           '<button class="cal-date-button" data-cal-date="' + key + '" aria-pressed="' + (key === selectedDay) + '" aria-label="' + key + '，' + dayEvents.length + ' 場活動">' + d.getDate() +
           '<span>' + (dayEvents.length ? dayEvents.length + " 場" : "") + '</span></button>' + evs +
-          (dayEvents.length > 3 ? '<button class="cal-more" data-cal-date="' + key + '">＋' + (dayEvents.length - 3) + ' 場</button>' : "") + "</div>";
+          (dayEvents.length > 2 ? '<button class="cal-more" data-cal-date="' + key + '">＋' + (dayEvents.length - 2) + ' 場</button>' : "") + "</div>";
       }
       return '<section class="cal-month" id="cal-' + m.getFullYear() + "-" + (m.getMonth() + 1) + '">' +
         '<h2 class="cal-month-title">' + m.getFullYear() + " 年 " + (m.getMonth() + 1) + " 月" +
@@ -3352,6 +3444,7 @@
       var lastOffset = total || !filtered ? monthsAfter : 0;
       for (var i = -monthsBefore; i <= lastOffset; i++) html += monthHtml(monthAt(i));
       calEl.innerHTML = html;
+      renderStrip();
       renderDay();
       var count = document.getElementById("cal-count");
       if (count) count.textContent = "目前篩選自本月起共 " + total + " 場活動。";
@@ -3478,9 +3571,9 @@
     }
     var devices = pushStats ? numberOrZero(pushStats.devices) : "—";
     section.innerHTML =
-      '<span><strong>' + devices + '</strong> 個裝置開啟推播</span>' +
-      '<span><strong>' + numberOrZero(followSummary.follows) + '</strong> 筆登入帳號追蹤</span>' +
-      '<small>匿名彙總，不顯示個人或追蹤名單。</small>';
+      '<span>全站 <strong>' + devices + '</strong> 個裝置開啟推播</span>' +
+      '<span><strong>' + numberOrZero(followSummary.follows) + '</strong> 次單位追蹤</span>' +
+      '<small>匿名統計，不會顯示誰追蹤了什麼。</small>';
   }
 
   function applyFollowData(data, replaceLocal) {

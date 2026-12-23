@@ -1345,7 +1345,7 @@ def detail_page(e, org=None, org_sections=(), alt_posts=(), related=(), with_tim
     map_action_label = "查看約略位置（非實際會場）" if (e.get("geo") or {}).get("approximate") else "在地圖上看"
     primary_actions = "".join(filter(None, [
         f'<a class="btn btn-primary detail-register" href="{esc(e["registration_url"])}" rel="noopener">報名／活動頁</a>' if e.get("registration_url") else None,
-        f'<a class="btn" href="{gcal}" rel="noopener">加入 Google 日曆</a>' if gcal else None,
+        f'<a class="btn detail-gcal" href="{gcal}" rel="noopener">加入 Google 日曆</a>' if gcal else None,
         # 原始貼文統一列在資訊列（含帳號／平台／日期），不另設按鈕
         (f'<button class="btn going-btn going-btn-label" data-event-id="{e["id"]}" '
          f'data-event-title="{esc(e["title"])}" aria-pressed="false" '
@@ -2776,6 +2776,30 @@ def prerender_story_strip():
     print(f"prerender: {len(items)} story accounts into index.html")
 
 
+def prerender_soon(events, shown=16):
+    """首頁「接下來的活動」：近期定時活動的橫向小卡。app.js initSoon() 拿掉已結束的並改寫今天／明天，
+    所以多備幾張，兩次建站之間也不會空掉。"""
+    now = datetime.now(TZ_TAIPEI)
+    rows = sorted((e for e in events if not is_period_event(e) and event_has_not_ended(e, now)
+                   and _iso_dt(e["start_at"]).astimezone(TZ_TAIPEI).date() >= now.date()),
+                  key=lambda e: (e["start_at"], e["title"]))[:shown]
+
+    def card(e):
+        start = _iso_dt(e["start_at"]).astimezone(TZ_TAIPEI)
+        clock = "全天" if e.get("all_day") else f"{start:%H:%M}"
+        end = f' data-end="{esc(e["end_at"])}"' if e.get("end_at") else ""
+        return (f'<a class="soon-card soon-{esc(e.get("school") or "other")}" href="/event/{e["id"]}/" data-start="{esc(e["start_at"])}"{end}>'
+                f'<span class="soon-when"><b class="soon-day">{start.month}/{start.day}</b> {clock}</span>'
+                f'<strong>{esc(e["title"])}</strong><span class="soon-where">{esc(place_label(e) or "地點見活動頁")}</span></a>')
+
+    body = ('<section id="home-soon" class="home-soon" aria-labelledby="soon-heading"><header><h2 id="soon-heading">接下來的活動</h2>'
+            '<nav aria-label="活動入口"><a href="/events/nthu/">清大</a><a href="/events/nycu/">陽明交大</a><a href="/events/talks/">演講</a>'
+            '<a class="soon-all" href="/events/">看全部</a></nav></header>'
+            f'<div class="soon-cards">{"".join(card(e) for e in rows)}</div></section>') if rows else ""
+    _inject_ssr(SITE / "index.html", "ssr-soon", body)
+    print(f"prerender: {len(rows)} upcoming events into index.html")
+
+
 def _ev_when(e, with_weekday=True):
     if is_period_event(e):
         return period_label(e)
@@ -3245,6 +3269,7 @@ def main():
     org_ids = source_page(events, entries)
     prerender_feed(build_posts_data(events, sid_to_entry))
     prerender_story_strip()
+    prerender_soon(events)
     prerender_events(events)
     prerender_calendar(events)
     prerender_stories()

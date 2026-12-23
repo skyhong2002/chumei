@@ -94,6 +94,29 @@ async def event_ended(page, size):
     await expect(page.locator('.detail-register')).to_have_text('查看活動頁')
     assert 'btn-primary' not in await page.locator('.detail-register').get_attribute('class')
     await expect(page.locator('.ended-note a')).to_have_attribute('href', '/events/')
+    await expect(page.locator('.detail-gcal')).to_have_count(0)
+    await expect(page.locator('.actions .going-btn')).to_be_hidden()
+
+
+@flow('event links with a date range show exactly those days')
+async def events_range(page, size):
+    await open_events(page, '/events/?from=2026-11-16&to=2026-11-22&cat=%E6%BC%94%E8%AC%9B')
+    await expect(page.locator('.active-filter').first).to_contain_text('11/16–11/22')
+    days = await page.locator('.event-day strong').all_text_contents()
+    assert days and all(d.startswith(tuple(f'11/{n}' for n in range(16, 23))) or d == '進行中' for d in days), days
+    await page.locator('#f-time .fchip[data-value="7d"]').click()
+    await expect(page).not_to_have_url(re.compile('from='))
+
+
+@flow('home: upcoming events lead to the event and the full list')
+async def home_soon(page, size):
+    await page.goto('/')
+    await expect(page.locator('.soon-card').first).to_be_visible()
+    assert 1 <= await page.locator('.soon-card').count() <= 8
+    await expect(page.locator('.soon-all')).to_have_attribute('href', '/events/')
+    href = await page.locator('.soon-card').first.get_attribute('href')
+    await page.locator('.soon-card').first.click()
+    await expect(page).to_have_url(re.compile(re.escape(href)))
 
 
 @flow('calendar: pick a day, open the remaining period events')
@@ -104,7 +127,14 @@ async def calendar(page, size):
     await expect(hidden).to_be_hidden()
     await more.locator('summary').click()
     await expect(hidden).to_be_visible()
-    if size == 'desktop':
+    if size == 'mobile':
+        await page.evaluate('window.scrollTo(0, 0)')
+        await page.locator('[data-strip-day="2026-11-20"]').click()
+        await expect(page.locator('[data-strip-day="2026-11-20"]')).to_have_attribute('aria-current', 'date')
+        await page.wait_for_timeout(300)
+        top = await page.locator('#day-2026-11-20').evaluate('(el) => el.getBoundingClientRect().top')
+        assert 0 < top < 260, top
+    else:
         await page.locator('.cal-date-button[data-cal-date="2026-11-14"]').click()
         await expect(page.locator('.cal-day-panel h2')).to_contain_text('11 月 14 日')
 
@@ -179,7 +209,9 @@ async def notify(page, size):
     await page.goto('/notify/')
     await page.locator('input[name="notify-mode"][value="custom"]').check()
     await expect(page.locator('#np-preview')).to_contain_text('追蹤')
-    await expect(page.locator('#push-state-title')).not_to_have_text('檢查通知狀態⋯')
+    await expect(page.locator('#push-state-title')).to_have_text('瀏覽器封鎖了竹梅的通知')
+    await expect(page.locator('#push-blocked-steps li')).to_have_count(3)
+    await expect(page.locator('#push-toggle')).to_be_hidden()
 
 
 @flow('directory: search and follow while signed in', session='in')

@@ -1659,7 +1659,9 @@ def _account_columns(sections: list[str]) -> str:
     """Signed-in account page: profile and sign-in on the left, the rest on the right, delete last."""
     if len(sections) < 4:
         return "".join(sections)
-    left, right, last = sections[:2], sections[2:-1], sections[-1]
+    # 「我會去」行事曆跟個人資料同欄，兩欄高度接近
+    calendar = [part for part in sections[2:-1] if "<h2>我會去的活動行事曆</h2>" in part]
+    left, right, last = sections[:2] + calendar, [part for part in sections[2:-1] if part not in calendar], sections[-1]
     return (f'<div class="account-col">{"".join(left)}</div>'
             f'<div class="account-col">{"".join(right)}</div>{last}')
 
