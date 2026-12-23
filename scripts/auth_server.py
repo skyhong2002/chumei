@@ -1427,8 +1427,22 @@ class NTHUOAuthClient:
 
 
 def _error_page(title: str, message: str, status_code: int = 400) -> HTMLResponse:
-    body = _account_html(None, False, False, title=title, message=message)
-    return HTMLResponse(body, status_code=status_code)
+    """說明發生什麼事並給下一步：找不到的頁面回到瀏覽，登入與帳號問題回帳號頁重試。
+    登入服務是否可用由帳號頁自己判斷，錯誤頁不猜。"""
+    retry = "重新登入" if "登入" in title else "回到帳號設定"
+    actions = ('<a class="btn btn-primary" href="/events/">瀏覽活動</a><a class="btn" href="/">回到首頁</a>' if status_code == 404
+               else f'<a class="btn btn-primary" href="/account/">{retry}</a><a class="btn" href="/events/">先逛活動</a>')
+    content = f"""
+<section class="account-page">
+  <div class="hero"><h1>{html.escape(title)}</h1></div>
+  <section class="account-card message-card">
+    <p role="alert">{html.escape(message)}</p>
+    <div class="actions">{actions}</div>
+  </section>
+</section>
+"""
+    return HTMLResponse(page_shell(f"{title}｜竹梅活動觀測站", message, content,
+                                   canonical="https://chumei.observe.tw/account/"), status_code=status_code)
 
 
 SUBMIT_NOTICES = {
@@ -1926,17 +1940,17 @@ def _login_card_html(nycu_ok: bool, google_ok: bool, return_to: str = "/account/
         google_btn = (f'<a class="btn account-action login-option" href="/auth/google/start?return_to={encoded_return}">使用 Google 帳號登入</a>'
                       if google_ok else "")
         return f"""<section class="account-card">
-        <p class="eyebrow">我的竹梅</p>
-        <h2>登入竹梅</h2>
-        <p>陽明交大成員請走學校單一入口；清大成員可透過 NTHUMods 用學校帳號登入；校友與其他人可用 Google 帳號。竹梅不會取得或儲存你的密碼。</p>
+        <h2>選擇登入方式</h2>
+        <p>兩校師生用學校帳號，校友與其他人用 Google。竹梅不會取得或儲存你的密碼。</p>
         <div class="login-options">{nycu_btn}{nthu_btn}{google_btn}</div>
-        <p class="privacy-note"><a href="/account/privacy">隱私與資料保留說明</a>。登入取得帳號識別、Email 與登入服務提供的名稱或頭像，用來記住你的追蹤、參加標記與<a href="/submit/">回報的連結</a>。新帳號的個人頁預設不公開；只有你在帳號設定勾選公開並儲存後，其他人才可看到名稱、頭像、追蹤單位與即將參加的活動。追蹤與參加總人數仍會匿名計入。</p>
+        <details class="privacy-note"><summary>登入後會存什麼？個人頁預設不公開</summary>
+        <p>登入取得帳號識別、Email 與登入服務提供的名稱或頭像，用來記住你的追蹤、參加標記與<a href="/submit/">回報的連結</a>。清大帳號透過 NTHUMods 驗證。新帳號的個人頁預設不公開；只有你在帳號設定勾選公開並儲存後，其他人才可看到名稱、頭像、追蹤單位與即將參加的活動。追蹤與參加總人數仍會匿名計入。<a href="/account/privacy">隱私與資料保留說明</a></p></details>
         </section>"""
     return """<section class="account-card">
         <p class="eyebrow">我的竹梅</p>
-        <h2>登入功能設定中</h2>
-        <p>登入服務暫時無法使用，請稍後再試。你仍可瀏覽活動與使用公開訂閱。</p>
-        <span class="btn btn-primary account-action disabled" aria-disabled="true">登入竹梅</span>
+        <h2>登入暫時無法使用</h2>
+        <p>請稍後再試。瀏覽活動與公開訂閱不需要登入，現在就能使用。</p>
+        <div class="actions"><a class="btn" href="/events/">瀏覽活動</a><a class="btn" href="/subscribe/">公開訂閱</a></div>
         </section>"""
 
 
@@ -2089,15 +2103,15 @@ def _account_html(
         <p class="account-links"><a href="/submit/">回報新連結 →</a></p>
         </section>""")
 
-        sections.append(f"""<section class="account-card account-section">
-        <h2>刪除帳號</h2>
+        sections.append(f"""<section class="account-card account-section account-danger">
+        <details><summary><h2>刪除帳號</h2><span>永久移除帳號與所有個人資料</span></summary>
         <p>刪除後無法復原。你的登入方式、追蹤的單位、「我會去」、私人行事曆與自訂訂閱、回報紀錄、推播通知，以及你在「系統狀態」和「貢獻」頁做過的設定都會一併刪除。竹梅已公開收錄的活動不受影響。</p>
         <p>舊訂閱網址立即失效；再次登入會建立新帳號。本瀏覽器的網站儲存資料也會清除。<a href="/account/privacy">隱私與資料保留說明</a></p>
         <form method="post" action="/auth/account/delete" class="account-profile-form">
           <input type="hidden" name="deletion_token" value="{html.escape(deletion_token)}">
           <label><span>確認刪除：請輸入「刪除我的帳號」</span><input name="confirmation" required autocomplete="off" pattern="刪除我的帳號"></label>
           <button class="btn btn-danger account-action" type="submit">永久刪除我的帳號</button>
-        </form>
+        </form></details>
         </section>""")
     else:
         sections.append(_login_card_html(nycu_ok, google_ok, return_to, nthu_ok=nthu_ok))
@@ -2218,10 +2232,10 @@ def _contribution_crawl_intro(estimate: dict | None = None) -> str:
     return (
         '<p class="contrib-crawl-hook">目前每個 FB / IG 來源平均每 '
         f'<strong>{days} 天</strong>取得一次。{question}</p>'
-        '<p class="contrib-crawl-basis">依最新排程與已驗證額度即時估算，包含 FB 貼文、IG 貼文與限時動態；'
+        '<details class="contrib-crawl-basis"><summary>這個數字怎麼算的？</summary><p>依最新排程與已驗證額度即時估算，包含 FB 貼文、IG 貼文與限時動態；'
         f'已納入 {int(snapshot.get("usableApifyAccounts") or 0)} 個可用 Apify 帳號，IG 貼文與限時動態每輪各最多處理 {int(snapshot.get("instagramBatchSize") or 0)} 個來源。'
         f'估算時間：{_contribution_time(snapshot.get("generatedAt"))}。實際更新仍依排程與冷卻限制執行。'
-        '<a href="/status/">查看來源更新頻率 →</a></p>'
+        '<a href="/status/">查看來源更新頻率 →</a></p></details>'
     )
 
 
@@ -2330,13 +2344,7 @@ def _contribute_html(
 <section class="contribute-page">
   <div id="contribution-feedback" class="contrib-feedback" role="status" tabindex="-1" hidden></div>
   <a id="contribution-refresh-link" href="/contribute/" hidden>重新整理帳號清單 →</a>
-  <section class="hero contrib-hero"><p class="eyebrow">一起補齊校園消息</p><h1>貢獻</h1><div id="contribution-crawl-summary" aria-live="polite">{_contribution_crawl_intro()}</div><p>想幫忙增加活動來源的更新機會？你可以提供自己的 Apify 資料擷取服務額度，協助整理 Instagram、限時動態與 Facebook 公開資訊。貢獻是自願的，不影響瀏覽、登入或訂閱。</p></section>
-  <section class="contrib-totals" aria-label="社群貢獻總覽">
-    <article><span>本期可用／有效貢獻</span><strong>{int(totals["accounts"])} / {int(totals["registeredAccounts"])}</strong></article>
-    <article><span>貢獻者</span><strong>{int(totals["contributors"])}</strong></article>
-    <article><span>每輪加速槽位</span><strong>+{int(totals["extraSlots"])}</strong></article>
-    <article><span>本期剩餘額度</span><strong>US${float(totals["remainingUsd"]):.2f}</strong></article>
-  </section>
+  <section class="hero contrib-hero"><p class="eyebrow">一起補齊校園消息</p><h1>貢獻</h1><div id="contribution-crawl-summary" aria-live="polite">{_contribution_crawl_intro()}</div><p>想幫忙增加活動來源的更新機會？竹梅用 Apify 這個資料擷取服務讀取 Instagram、限時動態與 Facebook 的公開貼文。把你用不到的免費額度借給竹梅，社團的新消息就能更早出現。完全自願，不影響瀏覽、登入或訂閱。</p></section>
   <section class="contrib-explain">
     <article><strong>1</strong><h2>登入後提交</h2><p>登入竹梅後，貼上 Apify 的授權憑證（API token）；這是讓竹梅使用該帳號服務的憑證，不是你的密碼。送出時會檢查可用額度。</p></article>
     <article><strong>2</strong><h2>確認額度與用途</h2><p>竹梅會加密保存憑證，並用你的 Apify 額度讀取公開貼文。你可以隨時按「停止貢獻」移除憑證；請在 Apify 確認自己的額度與使用上限。</p></article>
@@ -2347,6 +2355,12 @@ def _contribute_html(
     <a class="btn btn-primary contrib-portal-link" href="https://console.apify.com/account#/integrations" target="_blank" rel="noopener noreferrer">前往 Apify 取得授權憑證 ↗</a>
   </section>
   {action}
+  <section class="contrib-totals" aria-label="社群貢獻總覽">
+    <article><span>可用帳號／全部貢獻</span><strong>{int(totals["accounts"])} / {int(totals["registeredAccounts"])}</strong></article>
+    <article><span>貢獻者</span><strong>{int(totals["contributors"])}</strong></article>
+    <article><span>每輪多檢查的來源</span><strong>+{int(totals["extraSlots"])}</strong></article>
+    <article><span>本期剩餘額度</span><strong>US${float(totals["remainingUsd"]):.2f}</strong></article>
+  </section>
   <section class="contrib-grid">
     <section class="contrib-panel"><div class="contrib-heading"><div><p class="eyebrow">謝謝大家</p><h2>貢獻排行榜</h2></div></div><div class="contrib-table-wrap"><table><thead><tr><th>#</th><th>貢獻者</th><th>貢獻／本期可用</th><th>每日優先點數</th><th>本期剩餘</th></tr></thead><tbody>{scoreboard_body}</tbody></table></div></section>
     <section class="contrib-panel"><div class="contrib-heading"><div><p class="eyebrow">社群提供的額度</p><h2>已註冊帳號</h2></div><a href="/status/">查看來源更新狀態 →</a></div><div class="contrib-account-list">{accounts_body}</div></section>
@@ -2672,7 +2686,7 @@ def create_app(
         if not spec:
             return _error_page("不支援的登入方式", "沒有這個登入提供者。", 404)
         if not spec["configured"]:
-            return _error_page("登入功能設定中", spec["unconfigured_msg"], 503)
+            return _error_page("登入暫時無法使用", spec["unconfigured_msg"], 503)
         link_user_id = None
         if request.query_params.get("link"):
             link_user = store.session_user(request.cookies.get(SESSION_COOKIE))

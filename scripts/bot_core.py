@@ -9,6 +9,7 @@ from site_paths import published_site_dir
 
 import json
 import re
+from urllib.parse import urlencode
 from datetime import datetime, timedelta
 
 from chumei_lib import ROOT, TZ_TAIPEI
@@ -183,18 +184,25 @@ def find_org(keyword):
 _WD = "一二三四五六日"
 
 
-def format_when(e):
+def format_day(e):
     s = _start_at(e)
-    if s is None:
-        return "時間未定"
-    day = f"{s.month}/{s.day}（{_WD[s.weekday()]}）"
-    return day if e.get("all_day") else f"{day}{s:%H:%M}"
+    return f"{s.month}/{s.day}（{_WD[s.weekday()]}）" if s else "時間未定"
+
+
+def format_time(e):
+    """時刻；全天或只公告日期（00:00）的活動回空字串，不寫成半夜開始。"""
+    s = _start_at(e)
+    return "" if s is None or e.get("all_day") or (s.hour, s.minute) == (0, 0) else f"{s:%H:%M}"
+
+
+def format_when(e):
+    return format_day(e) + format_time(e)
 
 
 def format_where(e, labels):
     campus = labels["campus"].get(e.get("campus"), "")
     venue = e.get("venue") or ""
-    if venue and campus and campus not in ("線上", "其他地點"):
+    if venue and campus and campus not in ("線上", "其他地點") and not venue.startswith(campus):
         return f"{campus}・{venue}"
     return venue or campus or "地點未定"
 
@@ -216,17 +224,37 @@ def describe(q):
     return " ".join(parts) or "接下來"
 
 
+_SITE_TIME = {"今天": "24h", "明天": "3d", "後天": "3d", "這週": "7d", "這週末": "7d", "下週": "30d", "這個月": "30d"}
+
+
+def site_url(q):
+    """帶著同一組條件的活動總覽網址，讓「看更多」不用重新篩選。"""
+    params = {"time": _SITE_TIME.get(q["time"][2], "upcoming") if q["time"] else "upcoming",
+              "school": q["school"], "campus": q["campus"], "cat": q["category"], "q": q["keyword"]}
+    return f"{BASE_URL}/events/?" + urlencode({k: v for k, v in params.items() if v})
+
+
+def by_day(events):
+    """[(日期標題, [活動, ...])]，維持時間順序。"""
+    days = {}
+    for e in events:
+        days.setdefault(e["day"], []).append(e)
+    return list(days.items())
+
+
 HELP_TEXT = (
-    "我是竹梅活動觀測站的查詢小幫手，直接用一句話問我清大×陽明交大的活動：\n"
+    "直接打一句話，我幫你找清大和陽明交大的活動：\n"
     "\n"
-    "・今天 ─ 今天有什麼活動\n"
-    "・這週末 清大 ─ 週末的清大活動\n"
-    "・下週 演講 ─ 下週的演講\n"
-    "・熱舞社 ─ 某個社團／單位的活動\n"
-    "・交大 市集 ─ 地點＋類型隨意組合\n"
+    "・今天\n"
+    "・這週末 清大\n"
+    "・下週 演講\n"
+    "・熱舞社\n"
+    "・交大 市集\n"
     "\n"
-    f"完整地圖、日曆與篩選：{BASE_URL}\n"
-    f"行事曆／RSS 訂閱：{BASE_URL}/subscribe/"
+    "時間、學校、類型、社團名稱可以隨意組合。\n"
+    "\n"
+    f"看地圖和日曆：{BASE_URL}\n"
+    f"加進行事曆：{BASE_URL}/subscribe/"
 )
 
 
@@ -247,23 +275,27 @@ def answer(text, now=None):
             "events": [{
                 "title": e.get("title") or "（未命名活動）",
                 "when": format_when(e),
+                "day": format_day(e),
+                "time": format_time(e),
                 "where": format_where(e, labels),
                 "organizer": e.get("organizer") or "",
                 "url": f"{BASE_URL}/event/{e['id']}/",
             } for e in shown],
             "more": len(hits) - len(shown),
-            "footer": f"{BASE_URL}/events/",
+            "footer": site_url(q),
         }
 
     org = find_org(q["keyword"])
     if org:
         return {
             "kind": "org",
-            "text": (f"「{org['name']}」目前沒有即將舉行的活動；"
-                     f"單位頁有歷年紀錄與社群連結：\n{BASE_URL}/org/{org['id']}/"),
+            "text": (f"「{org['name']}」目前沒有即將舉行的活動。\n\n"
+                     f"過去的活動和社群連結在這裡：\n{BASE_URL}/org/{org['id']}/"),
+            "url": f"{BASE_URL}/org/{org['id']}/",
         }
     return {
         "kind": "empty",
-        "text": (f"找不到{describe(q)}相關的活動。換個關鍵字試試，"
-                 f"或直接逛活動總覽：{BASE_URL}/events/\n（傳「說明」看查詢範例）"),
+        "text": (f"找不到{describe(q)}相關的活動。\n\n"
+                 "可以少打一個條件，或換成「這週」「演講」這類說法。\n"
+                 f"所有活動：{BASE_URL}/events/"),
     }

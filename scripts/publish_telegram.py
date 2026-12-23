@@ -341,10 +341,11 @@ def format_event_messages(event, first_limit=4096):
     summary = html.escape(compact(event.get("summary"), summary_limit))
     safe_detail_url = html.escape(detail_url, quote=True)
     lines = [f'<a href="{safe_detail_url}"><b>{title}</b></a>', ""]
+    # 先寫能不能去（時間、地點），再寫誰辦的
+    lines.extend([f"🗓 {when}", format_location(event), format_school(event)])
     source_line = format_source(event)
     if source_line:
         lines.append(source_line)
-    lines.extend([format_school(event), f"🗓 {when}", format_location(event)])
     rec_line = format_recurrings_line(event)
     if rec_line:
         lines.append(rec_line)

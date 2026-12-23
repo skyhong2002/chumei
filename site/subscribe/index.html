@@ -2,7 +2,7 @@
 .sub-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:14px 0}
 @media(max-width:640px){.sub-grid{grid-template-columns:1fr}}
 .sub-card{display:flex;gap:14px;align-items:flex-start;padding:16px 18px;border:1px solid var(--color-border-subtle);border-radius:16px;background:var(--color-surface-raised);text-decoration:none;color:var(--color-text-primary)}
-.prose>.sub-card+.sub-card{margin-top:14px}
+.sub-card+.sub-card{margin-top:12px}.sub-grid .sub-card{margin:0}
 .sub-card:hover{border-color:var(--color-border-strong);text-decoration:none}
 .sub-card .icon{width:44px;height:44px;border-radius:12px;flex:0 0 auto;display:flex;align-items:center;justify-content:center}
 .sub-card .icon svg{width:26px;height:26px;fill:#fff}
@@ -47,13 +47,14 @@
   </nav>
 </header><main class="prose">
 <h1>訂閱活動</h1>
-<p>想收到提醒，選 App 通知或 Telegram；想把活動排進日程，選行事曆；想自行查詢，選 Bot。公開訂閱不需要登入。</p>
+<p>挑一種你平常會看的地方，不需要登入。</p>
+<nav class="sub-jump" aria-label="訂閱方式"><a href="#push">收到提醒<small>App 通知、Telegram</small></a><a href="#calendar">排進行程<small>Google、Apple 行事曆</small></a><a href="#bot">問問 Bot<small>Telegram、LINE</small></a><a href="#rss">接到工具<small>RSS、API、MCP</small></a></nav>
 <div class="sub-cols"><div class="sub-col">
 <h2 id="push">推播通知</h2>
 <a class="sub-card" href="/notify/">
   <span class="icon" style="background:linear-gradient(135deg,#8E24AA 0%,#2462FF 100%)"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 5a2 2 0 1 1 4 0a7 7 0 0 1 4 6v3a4 4 0 0 0 2 3h-16a4 4 0 0 0 2 -3v-3a7 7 0 0 1 4 -6"/><path d="M9 17v1a3 3 0 0 0 6 0v-1"/></svg></span>
-  <span><strong>App 通知</strong><span class="handle">chumei.observe.tw/notify</span>
-  <p>裝成 App、挑學校×類型×追蹤單位×關鍵字——符合條件的新活動才通知你。</p></span>
+  <span><strong>App 通知</strong><span class="handle">手機與電腦都可以</span>
+  <p>挑學校、類型、追蹤單位或關鍵字，符合條件的新活動才通知你。</p></span>
 </a>
 <a class="sub-card" href="https://t.me/chumei_events" target="_blank" rel="noopener">
   <span class="icon" style="background:#229ED9"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21.7 2.3a1.2 1.2 0 0 0-1.2-.2L2.8 8.9c-1.2.5-1.2 1.2-.2 1.5l4.5 1.4 1.8 5.5c.2.7.1 1 .8 1 .5 0 .8-.3 1-.5l2.2-2.1 4.6 3.4c.8.5 1.5.3 1.7-.8l3-14.5c.3-.8.1-1.3-.5-1.5ZM8.8 11.5l8.8-5.6c.4-.3.8-.1.5.2l-7.3 6.6-.3 3.3-1.7-4.5Z"/></svg></span>
@@ -61,8 +62,8 @@
   <p>新活動收錄後自動推播；頻道公開，用瀏覽器也能直接看。</p></span>
 </a>
 <p class="sub-note">LINE 提供活動查詢；想自動收到新活動，請選上方的 App 通知或 Telegram 頻道。</p>
-<h2>查詢 Bot</h2>
-<p>不想被推播轟炸，想查再查：傳一句話（「今天」「這週末 清大」「熱舞社」）或點選單按鈕，馬上回你活動清單。</p>
+<h2 id="bot">查詢 Bot</h2>
+<p>想查再查：傳一句「今天」「這週末 清大」或「熱舞社」，馬上回你活動清單。</p>
 <div class="sub-grid">
 <a class="sub-card" href="https://t.me/chumei_events_bot" target="_blank" rel="noopener">
   <span class="icon" style="background:#229ED9"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21.7 2.3a1.2 1.2 0 0 0-1.2-.2L2.8 8.9c-1.2.5-1.2 1.2-.2 1.5l4.5 1.4 1.8 5.5c.2.7.1 1 .8 1 .5 0 .8-.3 1-.5l2.2-2.1 4.6 3.4c.8.5 1.5.3 1.7-.8l3-14.5c.3-.8.1-1.3-.5-1.5ZM8.8 11.5l8.8-5.6c.4-.3.8-.1.5.2l-7.3 6.6-.3 3.3-1.7-4.5Z"/></svg></span>
@@ -73,15 +74,22 @@
   <span><strong>LINE 官方帳號</strong><span class="handle">@444nsbrn</span></span>
 </a>
 </div>
-</div><div class="sub-col">
-<h2>行事曆訂閱</h2>
-<p>Google Calendar「透過網址新增日曆」或 Apple 行事曆「新增訂閱行事曆」，貼上以下網址即可訂閱。請使用「訂閱」而非一次性匯入檔案；更新時間由你的行事曆服務決定：</p>
+<h2>開發者</h2>
 <ul class="feed-list">
-<li>全部活動<br><code>https://chumei.observe.tw/feeds/all.ics</code></li>
-<li>清大活動<br><code>https://chumei.observe.tw/feeds/nthu.ics</code></li>
-<li>陽明交大活動<br><code>https://chumei.observe.tw/feeds/nycu.ics</code></li>
+<li class="feed-item"><div><strong>MCP server</strong><span>給 Claude、ChatGPT 等 AI 助理查活動，不需要金鑰</span><code>https://chumei.observe.tw/mcp</code></div><div class="feed-item-actions"><button class="btn" type="button" data-copy="https://chumei.observe.tw/mcp" aria-label="複製MCP server網址"><span class="fchip-label">複製網址</span></button></div></li>
+<li class="feed-item"><div><strong>JSON API</strong><code>https://chumei.observe.tw/api/events.json</code></div><div class="feed-item-actions"><button class="btn" type="button" data-copy="https://chumei.observe.tw/api/events.json" aria-label="複製JSON API網址"><span class="fchip-label">複製網址</span></button></div></li>
 </ul>
-<details class="sub-combo" id="custom"><summary>自訂組合——學校 × 類型 × 校區 × 主辦，拼出你自己的訂閱</summary>
+<p>要把活動接到自己的程式或 AI 助理，可參考 <a href="https://github.com/skyhong2002/chumei" target="_blank" rel="noopener">GitHub 文件</a>。</p>
+</div><div class="sub-col">
+<h2 id="calendar">行事曆訂閱</h2>
+<p>加進常用的行事曆後，新活動會自己出現，不用重複匯入。</p>
+<ul class="feed-list">
+<li class="feed-item"><div><strong>全部活動</strong><span>清大＋陽明交大</span><code>https://chumei.observe.tw/feeds/all.ics</code></div><div class="feed-item-actions"><a class="btn" href="https://calendar.google.com/calendar/render?cid=webcal%3A%2F%2Fchumei.observe.tw%2Ffeeds%2Fall.ics" target="_blank" rel="noopener">Google 日曆</a><a class="btn" href="webcal://chumei.observe.tw/feeds/all.ics">Apple 行事曆</a><button class="btn" type="button" data-copy="https://chumei.observe.tw/feeds/all.ics" aria-label="複製全部活動的行事曆網址"><span class="fchip-label">複製網址</span></button></div></li>
+<li class="feed-item"><div><strong>清大活動</strong><span>只有清大與兩校聯合</span><code>https://chumei.observe.tw/feeds/nthu.ics</code></div><div class="feed-item-actions"><a class="btn" href="https://calendar.google.com/calendar/render?cid=webcal%3A%2F%2Fchumei.observe.tw%2Ffeeds%2Fnthu.ics" target="_blank" rel="noopener">Google 日曆</a><a class="btn" href="webcal://chumei.observe.tw/feeds/nthu.ics">Apple 行事曆</a><button class="btn" type="button" data-copy="https://chumei.observe.tw/feeds/nthu.ics" aria-label="複製清大活動的行事曆網址"><span class="fchip-label">複製網址</span></button></div></li>
+<li class="feed-item"><div><strong>陽明交大活動</strong><span>只有陽明交大與兩校聯合</span><code>https://chumei.observe.tw/feeds/nycu.ics</code></div><div class="feed-item-actions"><a class="btn" href="https://calendar.google.com/calendar/render?cid=webcal%3A%2F%2Fchumei.observe.tw%2Ffeeds%2Fnycu.ics" target="_blank" rel="noopener">Google 日曆</a><a class="btn" href="webcal://chumei.observe.tw/feeds/nycu.ics">Apple 行事曆</a><button class="btn" type="button" data-copy="https://chumei.observe.tw/feeds/nycu.ics" aria-label="複製陽明交大活動的行事曆網址"><span class="fchip-label">複製網址</span></button></div></li>
+</ul>
+<p class="sub-note">按鈕沒反應時，複製網址，貼到 Google 日曆的「透過網址新增」或 Apple 行事曆的「新增訂閱行事曆」。多久更新一次由行事曆服務決定。</p>
+<details class="sub-combo" id="custom"><summary><strong>自訂訂閱</strong><span>選學校、類型、校區與主辦，組出自己的行事曆或 RSS</span></summary>
 <section class="filters combo-builder" aria-label="訂閱組合">
   <div class="filter-row"><span class="label">學校</span><span id="cb-school" class="fgroup"></span></div>
   <div class="filter-row"><span class="label">類型</span><span id="cb-cat" class="fgroup"></span></div>
@@ -203,20 +211,13 @@
 })();
 </script>
 </details>
-<h2>RSS</h2>
-<p>把下方網址貼到你使用的 RSS 閱讀器，選擇新增訂閱，就能在閱讀器查看活動更新。</p>
-<p>還不認識 RSS？推薦先讀毛哥的〈<a href="https://emtech.cc/p/rss/" target="_blank" rel="noopener">你應該開始使用 RSS！</a>〉。</p>
+<h2 id="rss">RSS</h2>
+<p>把網址貼到 RSS 閱讀器就能追蹤活動更新。還不認識 RSS？推薦先讀毛哥的〈<a href="https://emtech.cc/p/rss/" target="_blank" rel="noopener">你應該開始使用 RSS！</a>〉。</p>
 <ul class="feed-list">
-<li>全部活動<br><code>https://chumei.observe.tw/feeds/all.xml</code></li>
-<li>清大<br><code>https://chumei.observe.tw/feeds/nthu.xml</code></li>
-<li>陽明交大<br><code>https://chumei.observe.tw/feeds/nycu.xml</code></li>
+<li class="feed-item"><div><strong>全部活動</strong><code>https://chumei.observe.tw/feeds/all.xml</code></div><div class="feed-item-actions"><button class="btn" type="button" data-copy="https://chumei.observe.tw/feeds/all.xml" aria-label="複製全部活動網址"><span class="fchip-label">複製網址</span></button></div></li>
+<li class="feed-item"><div><strong>清大</strong><code>https://chumei.observe.tw/feeds/nthu.xml</code></div><div class="feed-item-actions"><button class="btn" type="button" data-copy="https://chumei.observe.tw/feeds/nthu.xml" aria-label="複製清大網址"><span class="fchip-label">複製網址</span></button></div></li>
+<li class="feed-item"><div><strong>陽明交大</strong><code>https://chumei.observe.tw/feeds/nycu.xml</code></div><div class="feed-item-actions"><button class="btn" type="button" data-copy="https://chumei.observe.tw/feeds/nycu.xml" aria-label="複製陽明交大網址"><span class="fchip-label">複製網址</span></button></div></li>
 </ul>
-<h2>開發者</h2>
-<ul class="feed-list">
-<li>MCP server（Claude／ChatGPT 等 AI 助理直連，免金鑰）<br><code>https://chumei.observe.tw/mcp</code></li>
-<li>JSON API<br><code>https://chumei.observe.tw/api/events.json</code></li>
-</ul>
-<p>要把活動接到自己的程式或 AI 助理，可參考 <a href="https://github.com/skyhong2002/chumei" target="_blank" rel="noopener">GitHub 文件</a>。</p>
 </div></div>
 
 </main><footer class="site-footer">

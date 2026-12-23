@@ -30,17 +30,31 @@ def render(reply):
     """bot_core.answer() 結果 → Telegram HTML。"""
     if reply["kind"] != "events":
         return html.escape(reply["text"])
-    lines = [f"<b>{html.escape(reply['title'])}</b>", ""]
-    for e in reply["events"]:
-        lines.append(f"・<a href=\"{e['url']}\">{html.escape(e['title'])}</a>")
-        detail = f"　{e['when']}｜{e['where']}"
-        if e["organizer"]:
-            detail += f"｜{html.escape(e['organizer'])}"
-        lines.append(detail)
+    lines = [f"<b>{html.escape(reply['title'])}</b>"]
+    for day, events in bot_core.by_day(reply["events"]):
+        lines += ["", f"🗓 <b>{html.escape(day)}</b>"]
+        for i, e in enumerate(events):
+            if i:
+                lines.append("")
+            clock = f"<b>{e['time']}</b>　" if e["time"] else ""
+            lines.append(f"{clock}<a href=\"{e['url']}\">{html.escape(e['title'])}</a>")
+            lines.append(html.escape("｜".join(x for x in (e["where"], e["organizer"]) if x)))
     if reply["more"]:
-        lines.append("")
-        lines.append(f"…還有 {reply['more']} 場，完整清單：{reply['footer']}")
+        lines += ["", f"還有 {reply['more']} 場，按下方按鈕看完整清單。"]
     return "\n".join(lines)
+
+
+QUICK_QUERIES = [["今天", "明天", "這週末"], ["下週", "演講", "市集"], ["清大", "交大", "說明"]]
+
+
+def keyboard(reply):
+    """有結果時附網站連結按鈕；說明與查無結果時給可以直接點的查詢範例。"""
+    if reply["kind"] == "events":
+        return {"inline_keyboard": [[{"text": "在網站看全部", "url": reply["footer"]}]]}
+    if reply["kind"] == "org":
+        return {"inline_keyboard": [[{"text": "開啟單位頁", "url": reply["url"]}]]}
+    return {"keyboard": [[{"text": text} for text in row] for row in QUICK_QUERIES],
+            "resize_keyboard": True, "input_field_placeholder": "例如：這週末 清大"}
 
 
 class Bot:
@@ -87,7 +101,7 @@ class Bot:
         text = COMMAND_TEXT.get(text.split("@")[0], text)
         reply = bot_core.answer(text)
         self.call("sendMessage", chat_id=chat["id"], text=render(reply),
-                  parse_mode="HTML", disable_web_page_preview=True)
+                  parse_mode="HTML", disable_web_page_preview=True, reply_markup=keyboard(reply))
 
 
 def main():

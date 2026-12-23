@@ -51,7 +51,7 @@ def access_token():
     return _token["value"]
 
 WELCOME = (
-    "歡迎加入竹梅活動觀測站！\n\n" + bot_core.HELP_TEXT
+    "歡迎！這裡是竹梅活動觀測站。\n\n" + bot_core.HELP_TEXT + "\n\n也可以直接點下面的按鈕。"
 )
 
 
@@ -59,18 +59,18 @@ def render(reply):
     """bot_core.answer() 結果 → LINE 純文字（不支援 markdown，網址自動變連結）。"""
     if reply["kind"] != "events":
         return reply["text"]
-    lines = [reply["title"], ""]
-    for e in reply["events"]:
-        lines.append(f"▪️ {e['title']}")
-        detail = f"{e['when']}｜{e['where']}"
-        if e["organizer"]:
-            detail += f"｜{e['organizer']}"
-        lines.append(detail)
-        lines.append(e["url"])
-        lines.append("")
+    lines = [reply["title"]]
+    for day, events in bot_core.by_day(reply["events"]):
+        lines += ["", f"【{day}】"]
+        for i, e in enumerate(events):
+            if i:
+                lines.append("")
+            lines.append(f"{e['time']} {e['title']}".strip())
+            lines.append("｜".join(x for x in (e["where"], e["organizer"]) if x))
+            lines.append(e["url"])
     if reply["more"]:
-        lines.append(f"…還有 {reply['more']} 場，完整清單：{reply['footer']}")
-    return "\n".join(lines).strip()
+        lines += ["", f"還有 {reply['more']} 場，完整清單：", reply["footer"]]
+    return "\n".join(lines)
 
 
 # 每則回覆下方的快速回覆列（點按代打字，仍走免費 Reply API）

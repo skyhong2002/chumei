@@ -4,6 +4,8 @@ docs/design-review/states.md documents the same IDs; change both together and
 only between rounds that re-shoot the baseline.
 
 data:    normal | empty | error | loading  (intercepts /data/*.json and /api/status.json)
+session: out | in | new (signed in, nothing saved yet)
+push:    on | off | denied  (stubs the browser's push APIs)
 session: out | in        theme: default (the site's dark default) | light (chosen in 外觀)   click: selectors clicked in order after load
 type:    text typed after the clicks       anchor: start the shot here
 viewport_only: capture only the first screen
@@ -76,15 +78,51 @@ STATES = [
     s('account-signed-in', '/account/', session='in'),
     s('account-signed-in-light', '/account/', session='in', theme='light'),
     s('not-found', '/no-such-page/'),
-]
-
-# Reference sites: photographed once and reused in every round.
-REFERENCES = [
-    {'id': 'accupass-home', 'url': 'https://www.accupass.com/', 'locale': 'zh-TW'},
-    {'id': 'accupass-search', 'url': 'https://www.accupass.com/search?q=%E8%AC%9B%E5%BA%A7', 'locale': 'zh-TW'},
-    {'id': 'luma-taipei', 'url': 'https://luma.com/taipei', 'locale': 'zh-TW'},
-    {'id': 'luma-discover', 'url': 'https://luma.com/discover', 'locale': 'zh-TW'},
-    {'id': 'nycu-life-events', 'url': 'https://events.life.nycu.edu.tw/', 'locale': 'zh-TW'},
+    # Added in the h16 climb: roles, exceptions and entry points the first list missed
+    s('home-menu', '/', click=['.nav-more > summary'], viewport_only=True),
+    s('home-search-empty', '/', click=['.topbar-search:visible, .nav-search:visible'], type='zzqxv', viewport_only=True),
+    s('home-column-filter', '/', click=['.feed-col .col-picker > summary >> visible=true'], viewport_only=True),
+    s('events-hub', '/events/nthu/'),
+    s('quality', '/quality/'),
+    s('events-list', '/events/?mode=list'),
+    s('events-cards', '/events/?mode=cards'),
+    s('events-filters-open', '/events/', click=['#more-filters > summary']),
+    s('events-going-empty', '/events/?going=on', session='new'),
+    s('event-review', '/event/evt_3298210fad3c/'),
+    s('event-ended', '/event/evt_a79e346113f5/'),
+    s('event-period', '/event/evt_091835118776/'),
+    s('org-signed-in', ORG_RICH, session='in'),
+    s('source-followed', '/source/?follow=on', session='in'),
+    s('source-no-results', '/source/?q=zzqxv'),
+    s('stories-error', '/stories/', data='error'),
+    s('calendar-error', '/calendar/', data='error'),
+    s('calendar-light', '/calendar/', theme='light'),
+    s('status-light', '/status/', theme='light'),
+    s('notify-on', '/notify/', session='in', push='on'),
+    s('notify-off', '/notify/', push='off'),
+    s('notify-denied', '/notify/', push='denied'),
+    s('submit-notice-ok', '/submit/?submit=ok', session='in'),
+    s('submit-notice-invalid', '/submit/?submit=invalid', session='in'),
+    s('account-new', '/account/', session='new'),
+    s('account-saved', '/account/?profile=ok', session='in'),
+    s('account-handle-taken', '/account/?profile=handle_taken', session='in'),
+    s('account-privacy', '/account/privacy'),
+    s('profile-public', '/@zhu_chen'),
+    s('profile-owner', '/@mei_lin', session='in'),
+    s('profile-missing', '/@nobody_here'),
+    s('login-failed', '/auth/google/callback?error=access_denied'),
+    s('contribute', '/contribute/'),
+    s('contribute-signed-in', '/contribute/', session='in'),
+    s('contribute-light', '/contribute/', theme='light'),
+    # Chat and notification surfaces (the build's own messages in a neutral frame)
+    s('bot-telegram', '/bots/?platform=telegram&case=results'),
+    s('bot-telegram-help', '/bots/?platform=telegram&case=help'),
+    s('bot-telegram-org', '/bots/?platform=telegram&case=org'),
+    s('bot-telegram-empty', '/bots/?platform=telegram&case=empty'),
+    s('bot-line', '/bots/?platform=line&case=keyword'),
+    s('bot-line-welcome', '/bots/?platform=line&case=help'),
+    s('channel-post', '/bots/?platform=channel'),
+    s('push-messages', '/bots/?platform=push'),
 ]
 
 # Fixed clock: the snapshot's evaluation time, so relative times never drift.

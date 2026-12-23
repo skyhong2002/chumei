@@ -674,7 +674,12 @@
         }).join("") + "</div>";
       }
       html += '<a class="sr-more" href="/events/?q=' + encodeURIComponent(q) + '">在活動總覽搜尋「' + esc(q) + '」→</a>';
-      if (!orgs.length && !evs.length) html = '<p class="empty">沒有符合的社團或活動。</p>' + html;
+      if (!orgs.length && !evs.length) {
+        html = '<div class="empty-state"><p class="empty-state-title">找不到「' + esc(q) + '」</p>' +
+          '<p class="empty-state-body">換個說法試試，例如社團簡稱、活動類型或地點；活動總覽也會一起比對說明文字。</p>' +
+          '<div class="empty-state-actions"><a class="btn btn-primary" href="/events/?time=all&q=' + encodeURIComponent(q) + '">在活動總覽裡找</a>' +
+          '<a class="btn" href="/submit/">回報漏掉的活動</a></div></div>';
+      }
       body.innerHTML = html;
     }
     function close() {
@@ -740,6 +745,7 @@
 
   var listEl = document.getElementById("event-list");
   var calEl = document.getElementById("cal-months");
+  initDetailTiming();
   initStories();
   initSources();
   initFeed();
@@ -945,6 +951,15 @@
         return '<a class="feed-plat" href="' + esc(p.profile_url) + '" target="_blank" rel="noopener" title="' + label + '" aria-label="' + label + '">' + icon + "</a>";
       }
 
+      // 貼文第一行夠短時當標題；和活動卡同名時不重複（build_site.py feed_text_html 同構）
+      function feedTextHtml(p) {
+        var text = p.text || "", cut = text.indexOf("\n");
+        var lead = (cut < 0 ? text : text.slice(0, cut)).trim(), rest = cut < 0 ? "" : text.slice(cut + 1).trim();
+        if (!rest || lead.length <= 2 || lead.length > 44) return esc(text);
+        if (p.events[0] && lead === (p.events[0].title || "").trim()) return esc(rest);
+        return '<strong class="feed-lead">' + esc(lead) + "</strong>" + esc(rest);
+      }
+
       function row(p) {
         var avatar = p.avatar
           ? '<img class="feed-avatar" src="' + esc(p.avatar) + '" alt="">'
@@ -973,7 +988,7 @@
           var size = item.width && item.height ? ' width="' + Number(item.width) + '" height="' + Number(item.height) + '"' : "";
           return '<img class="post-attachment" src="' + url + '" alt="貼文圖片"' + size + ' loading="lazy" decoding="async">';
         }).join("");
-        var body = (p.text ? '<p class="feed-text' + (longText ? " is-long" : "") + '">' + esc(p.text) + "</p>" : "") +
+        var body = (p.text ? '<p class="feed-text' + (longText ? " is-long" : "") + '">' + feedTextHtml(p) + "</p>" : "") +
           (longText ? '<button class="feed-text-toggle" type="button">顯示全文</button>' : "") +
           (mediaHtml ? '<div class="post-media">' + mediaHtml + '</div>' :
             (p.image ? '<img class="feed-img" src="' + esc(p.image) + '" alt=""' +
@@ -1875,6 +1890,27 @@
     });
   }
 
+  // ---- 活動頁：距離現在多久；結束後說明狀態，報名不再是主要按鈕 ----
+  function initDetailTiming() {
+    var detail = document.querySelector(".detail[data-start]");
+    var when = detail && detail.querySelector(".meta-row dd");
+    if (!when) return;
+    var e = { start_at: detail.dataset.start, end_at: detail.dataset.end, all_day: detail.dataset.allDay === "1" };
+    var start = new Date(e.start_at);
+    if (isNaN(start.getTime())) return;
+    var days = daysFromToday(start), ended = !eventHasNotEnded(e), label;
+    if (ended) label = "已結束";
+    else if (start <= new Date()) label = "進行中";
+    else label = days === 0 ? "今天" : days === 1 ? "明天" : days + " 天後";
+    when.insertAdjacentHTML("beforeend", ' <span class="when-badge' + (ended ? " is-ended" : days <= 1 ? " is-near" : "") + '">' + label + "</span>");
+    if (!ended) return;
+    detail.classList.add("is-ended");
+    var register = detail.querySelector(".detail-register");
+    if (register) { register.classList.remove("btn-primary"); register.textContent = "查看活動頁"; }
+    var actions = detail.querySelector(".actions");
+    if (actions) actions.insertAdjacentHTML("beforebegin", '<p class="ended-note">這場活動已經結束。<a href="/events/">看接下來的活動 →</a></p>');
+  }
+
   // ---- IG 限時動態（首頁圓圈列＋動態牆＋燈箱） ----
   function initStories() {
     var strip = document.getElementById("story-strip");
@@ -2241,7 +2277,11 @@
       })
       .catch(function () {
         storyShare.failed = true;
-        if (wall) wall.innerHTML = '<p class="empty">限時動態載入失敗，請重新整理再試。</p>';
+        if (wall) {
+          wall.innerHTML = '<div class="data-status is-error" role="alert"><div class="data-status-text"><strong>限時動態暫時載入不了</strong>' +
+            '<span>可能是網路不穩或伺服器忙碌，稍等一下再試。</span></div><button type="button" class="btn data-retry">重新載入</button></div>';
+          wall.querySelector(".data-retry").addEventListener("click", function () { location.reload(); });
+        }
         notifyStoryColumns();
       });
   }
@@ -2347,6 +2387,36 @@
   function periodLabel(e) {
     var s = (e.start_at || "").slice(0, 10).split("-"), en = (e.end_at || "").slice(0, 10).split("-");
     return Number(s[1]) + "/" + Number(s[2]) + "–" + Number(en[1]) + "/" + Number(en[2]);
+  }
+
+  // 有場地名稱時不再冠上「其他地點」，場地已含校區名時也不重複（build_site.py place_label 同構）
+  function placeLabel(e, labels) {
+    var campus = (e.campus && labels.campus[e.campus]) || "", venue = (e.venue || "").trim();
+    if (venue && (e.campus === "other" || venue.indexOf(campus) === 0)) return venue;
+    return [campus, venue].filter(Boolean).join(" ");
+  }
+  function monthDay(d) { return (d.getMonth() + 1) + "/" + d.getDate() + "（" + "日一二三四五六"[d.getDay()] + "）"; }
+  function clock(d) { return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); }
+  function daysFromToday(d) {
+    var a = new Date(), b = new Date(d);
+    a.setHours(0, 0, 0, 0); b.setHours(0, 0, 0, 0);
+    return Math.round((b - a) / 864e5);
+  }
+  // 定時活動依日期分組；已開始且還沒結束的跨日活動歸在「進行中」，排在最前面
+  function dayGroups(events) {
+    var groups = {}, order = [];
+    events.forEach(function (e) {
+      var d = new Date(e.start_at), n = daysFromToday(d), key = n < 0 && ongoingLabel(e) ? "ongoing" : String(n);
+      if (!groups[key]) {
+        var near = n === 0 ? "今天" : n === 1 ? "明天" : "";
+        groups[key] = { kind: key === "ongoing" ? "ongoing" : "day", events: [],
+          title: key === "ongoing" ? "<strong>進行中</strong>" : near ? "<strong>" + near + "</strong> " + monthDay(d) : "<strong>" + monthDay(d) + "</strong>" };
+        order.push(key);
+      }
+      groups[key].events.push(e);
+    });
+    order.sort(function (a, b) { return (a === "ongoing" ? 0 : 1) - (b === "ongoing" ? 0 : 1); });
+    return order.map(function (key) { return groups[key]; });
   }
 
   // 活動列表依「下一個關鍵時間」排序：尚未開始看開始時間，進行中看截止時間。
@@ -2532,12 +2602,17 @@
     });
     syncModeBtns();
 
-    function listRow(e) {
+    // group：日期已寫在分組標題時（"day"）只留時刻，「進行中」只寫到哪天結束
+    function whenLabel(e, group) {
       var d = new Date(e.start_at);
-      var wd = "日一二三四五六"[d.getDay()];
-      var when = (isPeriodEvent(e) ? periodLabel(e) : ongoingLabel(e)) || ((d.getMonth() + 1) + "/" + d.getDate() + "（" + wd + "）" +
-        (e.all_day ? "" : " " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0")));
-      var where = [e.campus ? labels.campus[e.campus] : null, e.venue].filter(Boolean).join(" ");
+      if (group === "day") return e.all_day ? "全天" : clock(d) + (ongoingLabel(e) ? "・進行中" : "");
+      if (group === "ongoing") return "至 " + monthDay(new Date(e.end_at));
+      return (isPeriodEvent(e) ? periodLabel(e) : ongoingLabel(e)) || monthDay(d) + (e.all_day ? "" : " " + clock(d));
+    }
+
+    function listRow(e, group) {
+      var when = whenLabel(e, group);
+      var where = placeLabel(e, labels);
       var thumb = e.poster_image
         ? '<img class="evr-thumb" src="' + esc(e.poster_image) + '" alt="" loading="lazy">'
         : '<span class="evr-thumb evr-thumb-txt np-' + esc(e.school === "nthu" ? "nthu" : e.school === "nycu" ? "nycu" : "other") + '">' +
@@ -2552,13 +2627,23 @@
       return '<div class="ev-row-wrap">' + rowGoing + rowHeart + '<a class="ev-row ev-row-' + esc(e.school) + '" href="/event/' + e.id + '/">' + thumb +
         '<span class="evr-main"><span class="evr-when"><span class="evr-date">' + esc(when) + "</span>" +
         (e.reg === "required" ? '<span class="chip chip-reg-req">需報名</span>' : e.reg === "free" ? '<span class="chip chip-reg-free">自由入場</span>' : "") +
-        (e.fee === "free" ? '<span class="chip chip-fee-free">免費</span>' : e.fee === "paid" ? '<span class="chip chip-fee-paid">$</span>' : "") +
+        (e.fee === "free" ? '<span class="chip chip-fee-free">免費</span>' : e.fee === "paid" ? '<span class="chip chip-fee-paid">付費</span>' : "") +
         (e.extraction && e.extraction.needs_review ? '<span class="chip chip-review">待確認</span>' : "") +
         '</span><span class="evr-title">' + esc(e.title) + "</span>" +
-        '<span class="evr-meta">' + esc([where, e.organizer].filter(Boolean).join("｜")) + "</span></span></a></div>";
+        (where ? '<span class="evr-meta">' + esc(where) + "</span>" : "") +
+        (e.organizer ? '<span class="evr-org">' + esc(e.organizer) + "</span>" : "") + "</span></a></div>";
     }
 
-    function card(e) {
+    var META_ICON = {
+      time: '<path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/><path d="M12 7v5l3 3"/>',
+      place: '<path d="M9 11a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M17.657 16.657l-4.243 4.243a2 2 0 0 1 -2.827 0l-4.244 -4.243a8 8 0 1 1 11.314 0z"/>',
+      host: '<path d="M9 7m-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0"/><path d="M3 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/><path d="M21 21v-2a4 4 0 0 0 -3 -3.85"/>'
+    };
+    function metaLine(kind, label, text) {
+      return text ? '<p class="card-meta card-meta-' + kind + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+        META_ICON[kind] + '</svg><span class="sr-only">' + label + "：</span><span>" + esc(text) + "</span></p>" : "";
+    }
+    function card(e, group) {
       var d = new Date(e.start_at);
       var cover = e.cover_image || e.poster_image || "/assets/fallback/event-cover.webp";
       var media = e.image_kind !== "illustration" && e.poster_image
@@ -2574,10 +2659,11 @@
           '<div class="event-cover-content"><span class="event-cover-kicker">竹梅活動</span>' +
           '<strong>' + esc(e.category || "其他") + '</strong><span class="event-cover-note">示意封面</span></div></div>';
       var ongoing = ongoingLabel(e);
-      var when = (isPeriodEvent(e) ? periodLabel(e) : ongoing) || ((d.getMonth() + 1) + "/" + d.getDate() + (e.all_day ? "" : " " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0")));
+      var when = whenLabel(e, group);
       var bd = ongoing ? new Date(e.end_at) : d;
-      var badge = '<div class="date-badge"><span class="m">' + (ongoing ? "至" : "") + (bd.getMonth() + 1) + '月</span><span class="d">' + bd.getDate() + "</span></div>";
-      var where = [e.campus ? bundle.labels.campus[e.campus] : null, e.venue].filter(Boolean).join(" ");
+      // 分組標題已寫日期時，海報上不再疊一張日期牌
+      var badge = group ? "" : '<div class="date-badge"><span class="m">' + (ongoing ? "至" : "") + (bd.getMonth() + 1) + '月</span><span class="d">' + bd.getDate() + "</span></div>";
+      var where = placeLabel(e, labels);
       var heart = e.org_id
         ? '<button class="heart-btn heart-btn-label card-heart" data-org-id="' + e.org_id + '" data-org-name="' + esc(e.org_name || e.organizer || "") + '" aria-pressed="false" aria-label="追蹤主辦：' + esc(e.org_name || e.organizer || "") + '" title="追蹤主辦：' + esc(e.org_name || e.organizer || "") + '">' +
           '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 5a2 2 0 1 1 4 0a7 7 0 0 1 4 6v3a4 4 0 0 0 2 3h-16a4 4 0 0 0 2 -3v-3a7 7 0 0 1 4 -6"/><path d="M9 17v1a3 3 0 0 0 6 0v-1"/></svg><span class="hb-follow">追蹤主辦</span><span class="hb-following">追蹤中</span></button>'
@@ -2600,8 +2686,7 @@
           : e.reg === "free" ? '<span class="chip chip-reg-free">自由入場</span>' : "") +
         "</p>" +
         '<h2 class="card-title">' + esc(e.title) + "</h2>" +
-        '<p class="card-meta">' + esc(when) + (where ? "｜" + esc(where) : "") + "</p>" +
-        '<p class="card-meta">' + esc(e.organizer || "") + "</p>" +
+        metaLine("time", "時間", when) + metaLine("place", "地點", where) + metaLine("host", "主辦", e.organizer) +
         "</div></a><div class=\"card-actions\">" + going + heart + "</div></div>";
     }
 
@@ -2810,6 +2895,12 @@
     }
     // 有搜尋字串時，最可能的下一步是換關鍵字或清除搜尋，而不是改時間。
     function noResults() {
+      if (!state.q && state.going === "on") {
+        return emptyState("還沒有加入「我會去」的活動", "在活動上按「我會去」，它會收在這裡，前一天也能收到提醒。", "/events/", "看接下來的活動");
+      }
+      if (!state.q && state.follow === "on") {
+        return emptyState("追蹤的單位最近沒有活動", "可以把時間放寬，或多追蹤幾個單位。", "/source/", "找單位追蹤");
+      }
       if (!state.q) {
         return emptyState("沒有符合條件的活動", "試著放寬篩選，或把時間改成「全部」，也會列出已經結束的活動。", "/events/?time=all", "看全部時間的活動");
       }
@@ -2856,15 +2947,21 @@
             String(a.title || "").localeCompare(String(b.title || ""), "zh-Hant");
         });
       }
-      document.getElementById("count").textContent = list.length + " 場活動";
+      document.getElementById("count").textContent = "符合條件的活動共 " + list.length + " 場。";
       var listCount = document.getElementById("list-count");
       if (listCount) listCount.textContent = list.length + " 場";
       listEl.className = displayMode === "list" ? "event-rows" : "grid";
       listEl.innerHTML = list.length
         ? [["定時活動", list.filter(function (e) { return !isPeriodEvent(e); })],
            ["期間活動", list.filter(isPeriodEvent)]].map(function (group) {
-            return group[1].length ? '<h2 class="event-section-title">' + group[0] + ' · ' + group[1].length + ' 場</h2>' +
-              group[1].map(displayMode === "list" ? listRow : card).join("") : "";
+            if (!group[1].length) return "";
+            var item = displayMode === "list" ? listRow : card;
+            var byDay = group[0] === "定時活動" && state.sort === "time" && state.time !== "all";
+            return '<h2 class="event-section-title">' + group[0] + ' · ' + group[1].length + ' 場</h2>' +
+              (byDay ? dayGroups(group[1]).map(function (g) {
+                return '<h3 class="event-day">' + g.title + "<span>" + g.events.length + " 場</span></h3>" +
+                  g.events.map(function (e) { return item(e, g.kind); }).join("");
+              }) : group[1].map(function (e) { return item(e); })).join("");
           }).join("")
         : noResults();
       updateChipCounts();
@@ -3055,14 +3152,21 @@
       var prefix = m.getFullYear() + "-" + String(m.getMonth() + 1).padStart(2, "0") + "-";
       return periodsInRange(prefix + String(startDay || 1).padStart(2, "0"), prefix + new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate());
     }
+    // 期間活動常有數十場：先列快結束的幾場，其餘收進「顯示全部」
+    var PERIOD_SHOWN = 5;
     function periodSection(events) {
       if (!events.length) return "";
-      return '<section class="period-events" aria-label="期間活動"><h3>期間活動<span class="cal-month-n">' + events.length + ' 場</span></h3>' +
-        events.map(function (e) {
+      var today = todayStr();
+      function over(e) { return e.end_at.slice(0, 10) < today ? 1 : 0; }  // 已結束的排最後
+      events = events.slice().sort(function (a, b) { return over(a) - over(b) || a.end_at.localeCompare(b.end_at); });
+      var rows = events.map(function (e) {
           return '<div class="agd-ev-row"><a class="agd-ev ev-' + esc(e.school) + '" href="/event/' + e.id + '/">' +
             '<span class="agd-when">' + periodLabel(e) + '</span><span class="agd-main"><span class="agd-title">' + esc(e.title) +
             '</span></span></a>' + goingBtn(e, 'agd-ev-going') + '</div>';
-        }).join('') + '</section>';
+        });
+      return '<section class="period-events" aria-label="期間活動"><h3>期間活動<span class="cal-month-n">' + events.length + ' 場</span></h3>' +
+        rows.slice(0, PERIOD_SHOWN).join('') + (rows.length > PERIOD_SHOWN
+          ? '<details class="period-more"><summary>再看 ' + (rows.length - PERIOD_SHOWN) + ' 場期間活動</summary>' + rows.slice(PERIOD_SHOWN).join('') + '</details>' : '') + '</section>';
     }
 
     function agendaMonthHtml(m) {
@@ -3087,7 +3191,7 @@
           dayEvents.map(function (e) {
             var ed = new Date(e.start_at);
             var when = e.all_day ? "全天" : String(ed.getHours()).padStart(2, "0") + ":" + String(ed.getMinutes()).padStart(2, "0");
-            var where = [e.campus ? labels.campus[e.campus] : null, e.venue].filter(Boolean).join(" ");
+            var where = placeLabel(e, labels);
             return '<div class="agd-ev-row"><a class="agd-ev ev-' + esc(e.school) + '" href="/event/' + e.id + '/">' +
               '<span class="agd-when">' + esc(when) + "</span>" +
               '<span class="agd-main"><span class="agd-title">' + esc(e.title) + "</span>" +
@@ -3188,7 +3292,7 @@
         (events.length ? events.map(function (e) {
           var d = new Date(e.start_at);
           var time = e.all_day ? "全天" : String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
-          var where = [labels.campus[e.campus], e.venue].filter(Boolean).join(" · ");
+          var where = placeLabel(e, labels);
           var cover = e.cover_image || e.poster_image;
           var thumb = cover ? '<img class="cal-detail-thumb" src="' + esc(cover) + '" alt="" width="72" height="72" loading="lazy" decoding="async">' : "";
           var poster = cover ? '<a class="cal-detail-image" href="/event/' + esc(e.id) + '/"><img src="' + esc(cover) + '" alt="' + esc(e.title + "活動圖片") + '" loading="lazy" decoding="async"></a>' : "";
