@@ -64,9 +64,9 @@ def event_quality_issues(event):
             add("venue", "missing_venue", "場地尚未確認，請先查看原公告")
         geo = event.get("geo") or {}
         if not geo:
-            add("geo", "missing_geo", "沒有可用定位；有場地者需核對地址或補入場館表")
+            add("geo", "missing_geo", "還沒有地圖位置，需要場地的地址")
         elif geo.get("approximate"):
-            add("geo", "approximate_geo", "地圖僅為約略位置，不能作為實際會場")
+            add("geo", "approximate_geo", "地圖只標出校區的大概位置，需要實際會場")
     if (event.get("registration_required") is True or event.get("reg") == "required") and not public_url(event.get("registration_url")):
         add("registration_url", "missing_registration_url", "需報名但沒有可用報名連結，請查看原公告或洽主辦")
     extraction = event.get("extraction") or {}

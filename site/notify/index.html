@@ -37,7 +37,8 @@ button.btn.btn-primary{background:var(--color-action-primary)}
 .pp-org-empty{font-size:.85rem;color:var(--color-text-muted);align-self:center}
 .notify-top{margin-bottom:8px}
 .push-foot{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0 0}
-.push-card [hidden]{display:none!important}
+.push-card [hidden],.notify-recommended[hidden]{display:none!important}
+.notify-steps{display:flex;flex-direction:column}.notify-steps.is-settled .push-card{order:-1}
 .push-saved{font-size:.85rem;color:var(--color-text-brand)}
 .fchip .x{margin-left:6px;opacity:.6}
 .notify-settings-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:12px}
@@ -86,11 +87,37 @@ button.btn.btn-primary{background:var(--color-action-primary)}
 <div class="prose notify-top">
 <h1>App 通知</h1>
 <p>只通知你在意的新活動。先選通知範圍，再開啟推播；設定會自動儲存。</p>
+<div class="notify-steps" id="notify-steps">
+<section class="notify-settings-card" aria-labelledby="notify-settings-title">
+  <header class="notify-settings-head">
+    <h2 id="notify-settings-title"><span class="step-no">1</span>你想收到什麼？</h2>
+    <span class="push-saved" id="pp-saved" hidden>設定已儲存 ✓</span>
+  </header>
+  <fieldset class="notify-mode-list" aria-label="通知範圍">
+    <label class="notify-mode"><input type="radio" name="notify-mode" value="following"><span><strong>只看追蹤單位 <span class="notify-recommended">推薦</span></strong><small>只通知你已追蹤的主辦單位</small></span></label>
+    <label class="notify-mode"><input type="radio" name="notify-mode" value="all"><span><strong>所有新活動</strong><small>每筆新收錄活動都通知</small></span></label>
+    <label class="notify-mode"><input type="radio" name="notify-mode" value="custom"><span><strong>追蹤＋自訂條件</strong><small>追蹤單位之外，再加入主題條件</small></span></label>
+  </fieldset>
+  <section class="notify-follow-block" aria-labelledby="notify-follow-title">
+    <header class="notify-follow-head"><h3 id="notify-follow-title">追蹤的單位 <span id="notify-follow-count"></span></h3><a href="/source/">＋ 新增追蹤單位</a></header>
+    <div class="filters np-follow-row">
+      <div class="filter-row"><span class="fgroup" id="np-orgs-row"><span id="pp-orgs" style="display:contents"></span><span class="pp-org-empty" id="pp-org-empty">還沒追蹤任何單位。到資料來源或活動頁按「追蹤主辦」即可加入。</span></span></div>
+    </div>
+  </section>
+  <details class="notify-advanced" id="notify-advanced">
+    <summary><span>進階條件</span><span id="np-rule-total">尚未新增</span></summary>
+    <p class="notify-advanced-lede">一張條件卡內，同一列選多個是「或」，不同列之間是「而且」。任一張卡符合就通知；追蹤單位仍會固定通知。</p>
+    <div id="np-rules"></div>
+    <span class="notify-presets-label">快速加入範例</span>
+    <p class="push-foot"><span class="np-presets" id="np-presets"></span></p>
+    <p class="push-foot"><button class="fchip" id="np-add"><span class="fchip-label">＋ 新增空白條件</span></button></p>
+  </details>
+</section>
 <section class="push-card" id="push-card">
   <div class="push-top">
     <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 5a2 2 0 1 1 4 0a7 7 0 0 1 4 6v3a4 4 0 0 0 2 3h-16a4 4 0 0 0 2 -3v-3a7 7 0 0 1 4 -6"/><path d="M9 17v1a3 3 0 0 0 6 0v-1"/></svg></span>
     <span class="push-title">
-      <strong id="push-state-title">檢查通知狀態⋯</strong>
+      <strong><span class="step-no">2</span><span id="push-state-title">檢查通知狀態⋯</span></strong>
       <p class="push-status" id="push-status">檢查支援度⋯</p>
       <p class="push-linked" id="push-linked" hidden></p>
     </span>
@@ -116,31 +143,7 @@ button.btn.btn-primary{background:var(--color-action-primary)}
     <button class="fchip" id="push-off" hidden><span class="fchip-label">關閉推播</span></button>
   </p>
 </section>
-<section class="notify-settings-card" aria-labelledby="notify-settings-title">
-  <header class="notify-settings-head">
-    <h2 id="notify-settings-title">你想收到什麼？</h2>
-    <span class="push-saved" id="pp-saved" hidden>設定已儲存 ✓</span>
-  </header>
-  <fieldset class="notify-mode-list" aria-label="通知範圍">
-    <label class="notify-mode"><input type="radio" name="notify-mode" value="following"><span><strong>只看追蹤單位 <span class="notify-recommended">推薦</span></strong><small>只通知你已追蹤的主辦單位</small></span></label>
-    <label class="notify-mode"><input type="radio" name="notify-mode" value="all"><span><strong>所有新活動</strong><small>每筆新收錄活動都通知</small></span></label>
-    <label class="notify-mode"><input type="radio" name="notify-mode" value="custom"><span><strong>追蹤＋自訂條件</strong><small>追蹤單位之外，再加入主題條件</small></span></label>
-  </fieldset>
-  <section class="notify-follow-block" aria-labelledby="notify-follow-title">
-    <header class="notify-follow-head"><h3 id="notify-follow-title">追蹤的單位 <span id="notify-follow-count"></span></h3><a href="/source/">＋ 新增追蹤單位</a></header>
-    <div class="filters np-follow-row">
-      <div class="filter-row"><span class="fgroup" id="np-orgs-row"><span id="pp-orgs" style="display:contents"></span><span class="pp-org-empty" id="pp-org-empty">還沒追蹤任何單位。到資料來源或活動頁按「追蹤主辦」即可加入。</span></span></div>
-    </div>
-  </section>
-  <details class="notify-advanced" id="notify-advanced">
-    <summary><span>進階條件</span><span id="np-rule-total">尚未新增</span></summary>
-    <p class="notify-advanced-lede">一張條件卡內，同一列選多個是「或」，不同列之間是「而且」。任一張卡符合就通知；追蹤單位仍會固定通知。</p>
-    <div id="np-rules"></div>
-    <span class="notify-presets-label">快速加入範例</span>
-    <p class="push-foot"><span class="np-presets" id="np-presets"></span></p>
-    <p class="push-foot"><button class="fchip" id="np-add"><span class="fchip-label">＋ 新增空白條件</span></button></p>
-  </details>
-</section>
+</div>
 <details class="sub-combo"><summary>📖 安裝與推播教學（iPhone 必看）</summary>
   <div class="push-guide" style="border-style:solid">
     <b>📱 iPhone／iPad（Safari）</b>
@@ -542,12 +545,14 @@ button.btn.btn-primary{background:var(--color-action-primary)}
 
   // ---- 訂閱流程 ----
   function uiSubscribed(){
+    $("notify-steps").classList.add("is-settled");
     subscribed=true;
     stateTitle.textContent="推播已開啟";
     setStatus("這台裝置會收到通知；下面的設定改了會自動儲存。",true);
     toggle.hidden=true;testBtn.hidden=false;offBtn.hidden=false;
   }
   function uiUnsubscribed(){
+    $("notify-steps").classList.remove("is-settled");
     subscribed=false;
     stateTitle.textContent="推播尚未開啟";
     setStatus("開啟後，只有符合你條件的新活動會通知你。");
@@ -556,6 +561,7 @@ button.btn.btn-primary{background:var(--color-action-primary)}
   }
   // 通知被封鎖時按「開啟推播」不會有反應：直接說明原因、怎麼解除，以及不需要權限的替代方式
   function uiBlocked(){
+    $("notify-steps").classList.add("is-settled");  // 已開啟或被封鎖時，狀態排在設定前面
     stateTitle.textContent="瀏覽器封鎖了竹梅的通知";
     setStatus("你之前選過「封鎖」，要先在瀏覽器解除，這裡才能開啟。");
     toggle.hidden=true;

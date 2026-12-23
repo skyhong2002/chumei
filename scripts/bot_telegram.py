@@ -36,7 +36,7 @@ def render(reply):
         for i, e in enumerate(events):
             if i:
                 lines.append("")
-            clock = f"<b>{e['time']}</b>　" if e["time"] else ""
+            clock = f"<b>{e['time'] or '未註明時間'}</b>　"
             lines.append(f"{clock}<a href=\"{e['url']}\">{html.escape(e['title'])}</a>")
             lines.append(html.escape("｜".join(x for x in (e["where"], e["organizer"]) if x)))
     if reply["more"]:

@@ -222,12 +222,12 @@
     // 順序＝顯示順序。desktop:true 的會拉到桌機側欄（選單裡改為手機專屬）
     var ITEMS = [
       { href: "/notify/", label: "App 通知", icon: "bell", desktop: true, desktopOrder: 1 },
-      { href: "/submit/", label: "回報活動", icon: "flag", desktop: true, desktopOrder: 2 },
-      { href: "/source/", label: "資料來源", icon: "db", desktop: true, desktopOrder: 3 },
-      { href: "/subscribe/", label: "訂閱管道", icon: "rss" },
+      { href: "/submit/", label: "回報活動", icon: "flag", desktop: true, desktopOrder: 3 },
+      { href: "/source/", label: "資料來源", icon: "db", desktop: true, desktopOrder: 4 },
+      { href: "/subscribe/", label: "訂閱管道", icon: "rss", desktop: true, desktopOrder: 2 },
       { href: "/status/", label: "系統狀態", icon: "status" },
       { href: "/about/", label: "關於竹梅", icon: "info" },
-      { href: "/contribute/", label: "貢獻", icon: "gift", desktop: true, desktopOrder: 4 },
+      { href: "/contribute/", label: "貢獻", icon: "gift" },
       { href: "/account/", label: "登入／帳號", icon: "user", desktop: true, desktopOrder: 5, account: true }
     ];
     // 桌機側欄：依序插在「更多」前面
@@ -670,7 +670,7 @@
           return '<a class="agd-ev' + (sc ? " ev-" + sc : "") + '" href="/event/' + e.id + '/">' +
             '<span class="agd-when">' + (d.getMonth() + 1) + "/" + d.getDate() + "</span>" +
             '<span class="agd-main"><span class="agd-title">' + esc(e.title) + "</span>" +
-            (e.venue ? '<span class="agd-meta">' + esc(e.venue) + "</span>" : "") + "</span></a>";
+            '<span class="agd-meta">' + schoolTag(sc) + esc(e.venue || "") + "</span></span></a>";
         }).join("") + "</div>";
       }
       html += '<a class="sr-more" href="/events/?q=' + encodeURIComponent(q) + '">在活動總覽搜尋「' + esc(q) + '」→</a>';
@@ -1214,7 +1214,7 @@
             out += '<span class="agd-date">' + day + "（" + "日一二三四五六"[d.getDay()] + "）" + tag + "</span>";
           }
           var school = /nthu/.test(e.campus || "") ? "nthu" : /nycu|yangming/.test(e.campus || "") ? "nycu" : "";
-          var when = e.all_day ? "全天" : String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+          var when = clockLabel(e);
           var meta = [(labels.campus || {})[e.campus] || "", e.venue || "", e.category || ""].filter(Boolean).join(" ・ ");
           out += '<a class="agd-ev' + (school ? " ev-" + school : "") + '" data-id="' + esc(e.id) + '" href="/event/' + e.id + '/">' +
             '<span class="agd-when">' + esc(when) + '</span><span class="agd-main">' +
@@ -1872,6 +1872,7 @@
         var emptyHtml = state.follow === "on" && !(window.chumeiFollow && window.chumeiFollow.following().length)
           ? emptyState("你還沒有追蹤任何單位", "在名錄或活動頁按「追蹤」，之後就能在這裡只看你追蹤的單位，也能讓推播和訂閱只通知它們。", "/source/", "瀏覽全部單位")
           : emptyState("沒有符合條件的單位", "換個關鍵字，或減少篩選條件再試一次。若你知道某個單位的公開帳號，也可以回報給竹梅。", "/source/", "清除篩選");
+        document.querySelector("main > .filters").classList.toggle("no-match", !list.length);
         table.innerHTML = list.length ? headHtml() + list.slice(0, sourceLimit).map(row).join("") : emptyHtml;
         if (filterToggle) filterToggle.update();
         var qs = new URLSearchParams();
@@ -2386,7 +2387,7 @@
       }
       var ong = ongoingLabel(e);
       if (ong) return base + (t ? " " + t : "") + "・" + ong;
-      return t ? base + " " + t : base + "・全天";
+      return t ? base + " " + t : base;
     }
     root.addEventListener("mouseover", function (ev) {
       var a = ev.target.closest(selector);
@@ -2479,6 +2480,11 @@
   }
   function monthDay(d) { return (d.getMonth() + 1) + "/" + d.getDate() + "（" + "日一二三四五六"[d.getDay()] + "）"; }
   function clock(d) { return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); }
+  // 只公告日期的活動（資料是整天或 00:00）寫「未註明時間」，不寫成半夜開始，也不猜是全天
+  function clockLabel(e) {
+    var d = new Date(e.start_at);
+    return e.all_day || (d.getHours() === 0 && d.getMinutes() === 0) ? "未註明時間" : clock(d);
+  }
   function daysFromToday(d) {
     var a = new Date(), b = new Date(d);
     a.setHours(0, 0, 0, 0); b.setHours(0, 0, 0, 0);
@@ -2546,6 +2552,9 @@
     function renderActive() {
       var on = MORE_KEYS.filter(function (k) { return state[k] && state[k] !== "all"; });
       if (rangeLabel()) on.unshift("range");
+      // 上方捷徑已亮起並可直接取消的條件，不在這裡重複列一次
+      var shownAbove = hubLinks.map(function (link) { return HUB_FILTER[link.getAttribute("href")]; }).filter(function (rule) { return rule && state[rule[0]] === rule[1]; }).map(function (rule) { return rule[0]; });
+      on = on.filter(function (k) { return shownAbove.indexOf(k) < 0; });
       activeBar.hidden = !on.length;
       activeBar.innerHTML = on.length ? '<span class="active-filters-label">已選條件</span>' + on.map(function (k) {
         var group = chipGroups[k], opt = group && group.options.filter(function (o) { return o[0] === state[k]; })[0];
@@ -2592,7 +2601,7 @@
     buildChips("f-sort", [["time", "時間"], ["going", "熱門"]], "sort");
     buildChips("f-time", [
       ["24h", "24 小時"], ["3d", "3 天"], ["7d", "7 天"], ["30d", "1 個月"],
-      ["upcoming", "未來全部"], ["all", "全部"]
+      ["upcoming", "未來全部"], ["all", "含已結束"]
     ], "time");
     buildChips("f-going", [["all", "全部活動"], ["on", "我會去"]], "going");
     buildChips("f-follow", [["all", "所有單位"], ["on", "已追蹤單位"]], "follow");
@@ -2680,6 +2689,7 @@
           var button = group.buttons[opt[0]];
           if (!button) return;
           button.querySelector(".fchip-count").textContent = String(count);
+          button.classList.toggle("is-zero", !count);
           button.setAttribute("aria-label", opt[1] + "，" + count + " 場活動");
         });
       });
@@ -2751,7 +2761,7 @@
     // group：日期已寫在分組標題時（"day"）只留時刻，「進行中」只寫到哪天結束
     function whenLabel(e, group) {
       var d = new Date(e.start_at);
-      if (group === "day") return e.all_day ? "全天" : clock(d) + (ongoingLabel(e) ? "・進行中" : "");
+      if (group === "day") return clockLabel(e) + (ongoingLabel(e) ? "・進行中" : "");
       if (group === "ongoing") return "至 " + monthDay(new Date(e.end_at));
       return (isPeriodEvent(e) ? periodLabel(e) : ongoingLabel(e)) || monthDay(d) + (e.all_day ? "" : " " + clock(d));
     }
@@ -3035,7 +3045,23 @@
       });
       return qs.toString() ? "?" + qs.toString() : location.pathname;
     }
+    // 把目前條件帶去自訂訂閱；只帶訂閱支援的欄位
+    var CAT_SLUG = { "演講": "talk", "工作坊": "workshop", "表演": "show", "展覽": "expo", "比賽": "contest", "營隊": "camp", "徵才": "recruit", "市集": "market", "運動": "sport", "聚會": "social", "其他": "other" };
+    var subscribeLink = document.createElement("a");
+    subscribeLink.className = "subscribe-filter";
+    subscribeLink.textContent = "訂閱這些條件 →";
+    function syncSubscribe() {
+      var qs = new URLSearchParams();
+      if (state.school === "nthu" || state.school === "nycu") qs.set("school", state.school);
+      if (CAT_SLUG[state.cat]) qs.set("categories", CAT_SLUG[state.cat]);
+      if (state.campus !== "all") qs.set("campuses", state.campus);
+      if (state.org !== "all") qs.set("organizers", state.org);
+      subscribeLink.hidden = !qs.toString();
+      subscribeLink.href = "/subscribe/?" + qs.toString() + "#custom";
+    }
+    if (activeBar.parentNode) activeBar.parentNode.appendChild(subscribeLink);
     function syncUrl(resultCount) {
+      syncSubscribe();
       history.replaceState(null, "", stateUrl());
       pageSEO.refresh(resultCount + " 場活動符合條件。");
     }
@@ -3053,7 +3079,7 @@
         return emptyState("追蹤的單位最近沒有活動", "可以把時間放寬，或多追蹤幾個單位。", "/source/", "找單位追蹤");
       }
       if (!state.q) {
-        return emptyState("沒有符合條件的活動", "試著放寬篩選，或把時間改成「全部」，也會列出已經結束的活動。", "/events/?time=all", "看全部時間的活動");
+        return emptyState("沒有符合條件的活動", "試著放寬篩選，或把時間改成「含已結束」，也會列出已經結束的活動。", "/events/?time=all", "看全部時間的活動");
       }
       var clear = stateUrl({ q: "" });
       return '<div class="empty-state"><p class="empty-state-title">找不到符合「' + esc(state.q) + '」的活動</p>' +
@@ -3321,6 +3347,7 @@
           var n = bundle.events.filter(function (e) { return fromThisMonth(e) && matches(e, key, opt[0]); }).length;
           b.setAttribute("aria-pressed", String(state[key] === opt[0]));
           b.querySelector(".fchip-count").textContent = String(n);
+          b.classList.toggle("is-zero", !n);
           b.setAttribute("aria-label", opt[1] + "，本月起 " + n + " 場活動");
         });
       });
@@ -3342,7 +3369,8 @@
         (byDay[day] = byDay[day] || []).push(e);
       });
       Object.keys(byDay).forEach(function (day) {
-        byDay[day].sort(function (a, b) { return (a.start_at || "").localeCompare(b.start_at || "") || a.title.localeCompare(b.title, "zh-Hant"); });
+        // 有時刻的在前，只有日期的在後
+        byDay[day].sort(function (a, b) { return (clockLabel(a) === "未註明時間") - (clockLabel(b) === "未註明時間") || (a.start_at || "").localeCompare(b.start_at || "") || a.title.localeCompare(b.title, "zh-Hant"); });
       });
     }
 
@@ -3381,7 +3409,7 @@
     function agendaRow(e, done) {
       var where = placeLabel(e, labels);
       return '<div class="agd-ev-row' + (done ? " is-ended" : "") + '"><a class="agd-ev ev-' + esc(e.school) + '" href="/event/' + e.id + '/">' +
-        '<span class="agd-when">' + (e.all_day ? "全天" : clock(new Date(e.start_at))) + "</span>" +
+        '<span class="agd-when">' + clockLabel(e) + "</span>" +
         '<span class="agd-main"><span class="agd-title">' + esc(e.title) + "</span>" +
         '<span class="agd-meta">' + schoolTag(e.school) + esc(where) + "</span></span></a>" +
         (done ? '<span class="ended-tag">已結束</span>' : goingBtn(e, "agd-ev-going")) + "</div>";
@@ -3450,8 +3478,8 @@
         monthTotal += dayEvents.length;
         var evs = dayEvents.slice(0, 2).map(function (e) {
           var ed = new Date(e.start_at);
-          var tt = e.all_day ? "" : String(ed.getHours()).padStart(2, "0") + ":" + String(ed.getMinutes()).padStart(2, "0");
-          return '<button class="cal-preview ev-' + esc(e.school) + '" data-cal-date="' + key + '" data-cal-event="' + esc(e.id) + '" aria-label="' + esc((tt ? tt + " " : "") + e.title) + '">' +
+          var tt = clockLabel(e) === "未註明時間" ? "" : clock(ed);
+          return '<button class="cal-preview ev-' + esc(e.school) + '" data-cal-date="' + key + '" data-cal-event="' + esc(e.id) + '" aria-label="' + esc((tt ? tt + " " : "") + (labels.school && labels.school[e.school] ? labels.school[e.school] + "，" : "") + e.title) + '">' +
             '<span class="cal-preview-title">' + (tt ? '<b class="cal-preview-time">' + tt + "</b> " : "") + esc(e.title) + "</span></button>";
         }).join("");
         cells += '<div class="' + cls + (key === selectedDay ? " selected" : "") + '" data-day="' + key + '">' +
@@ -3462,6 +3490,7 @@
       return '<section class="cal-month" id="cal-' + m.getFullYear() + "-" + (m.getMonth() + 1) + '">' +
         '<h2 class="cal-month-title">' + m.getFullYear() + " 年 " + (m.getMonth() + 1) + " 月" +
         '<span class="cal-month-n">整月 ' + (monthTotal + periods.length) + " 場</span></h2>" +
+        '<p class="cal-legend" aria-label="色條代表的學校">' + ["nthu", "nycu", "both", "external"].map(function (k) { return '<span class="lg-' + k + '">' + { nthu: "清大", nycu: "陽明交大", both: "兩校", external: "校外" }[k] + "</span>"; }).join("") + "</p>" +
         '<div class="cal-grid">' + cells + "</div>" + periodSection(periods) + "</section>";
     }
 
@@ -3513,7 +3542,7 @@
         (events.length ? events.map(function (e) {
           var done = !eventHasNotEnded(e, now);
           var d = new Date(e.start_at);
-          var time = e.all_day ? "全天" : String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+          var time = clockLabel(e);
           var where = placeLabel(e, labels);
           var cover = e.cover_image || e.poster_image;
           var thumb = cover ? '<img class="cal-detail-thumb" src="' + esc(cover) + '" alt="" width="72" height="72" loading="lazy" decoding="async">' : "";

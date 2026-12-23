@@ -65,7 +65,7 @@ def render(reply):
         for i, e in enumerate(events):
             if i:
                 lines.append("")
-            lines.append(f"{e['time']} {e['title']}".strip())
+            lines.append(f"{e['time'] or '未註明時間'} {e['title']}")
             lines.append("｜".join(x for x in (e["where"], e["organizer"]) if x))
             lines.append(e["url"])
     if reply["more"]:
@@ -90,7 +90,7 @@ def flex(reply):
                 "type": "box", "layout": "horizontal", "spacing": "md", "margin": "md",
                 "action": {"type": "uri", "label": "看活動", "uri": e["url"]},
                 "contents": [
-                    _text(e["time"] or "全天", size="sm", weight="bold", flex=0),
+                    _text(e["time"] or "未註明", size="sm", weight="bold", flex=0),
                     {"type": "box", "layout": "vertical", "flex": 1,
                      "contents": [_text(e["title"], size="md", weight="bold", maxLines=2)]
                      + ([_text(detail, size="xs", color="#5B6478", maxLines=2)] if detail else [])},

@@ -190,7 +190,7 @@ def format_day(e):
 
 
 def format_time(e):
-    """時刻；全天或只公告日期（00:00）的活動回空字串，不寫成半夜開始。"""
+    """時刻；只公告日期（整天或 00:00）的活動回空字串，不寫成半夜開始。"""
     s = _start_at(e)
     return "" if s is None or e.get("all_day") or (s.hour, s.minute) == (0, 0) else f"{s:%H:%M}"
 

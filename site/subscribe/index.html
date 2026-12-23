@@ -187,6 +187,15 @@
     document.getElementById("cb-save").textContent="儲存修改";syncButtons();out();
   }
   function loadDraft(){try{var d=JSON.parse(localStorage.getItem("chumei-feed-draft")||"null");if(d&&d.rule){rule=d.rule;document.getElementById("cb-name").value=d.name||"";nameTouched=!!d.name;localStorage.removeItem("chumei-feed-draft");}}catch(e){}}
+  // 從活動總覽「訂閱這些條件」帶來的條件
+  function loadFromUrl(){
+    var q=new URLSearchParams(location.search);
+    if(SCHOOL[q.get("school")])rule.school=q.get("school");
+    [["categories",CAT],["campuses",CAMPUS],["organizers",ORG]].forEach(function(pair){
+      rule[pair[0]]=(q.get(pair[0])||"").split(",").filter(function(v){return pair[1][v];});
+    });
+  }
+  loadFromUrl();
   function setStatus(text,error){var s=document.getElementById("cb-status");s.textContent=text;s.classList.toggle("is-error",!!error);}
   fetch("/auth/me").then(function(r){return r.json();}).then(function(me){
     authenticated=!!me.authenticated;

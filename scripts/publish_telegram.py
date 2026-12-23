@@ -180,6 +180,8 @@ def format_datetime(value, all_day=False):
     result = f"{dt.month}/{dt.day}（{weekday}）"
     if not all_day and (dt.hour, dt.minute) != (0, 0):
         result += f" {dt:%H:%M}"
+    else:
+        result += "（未註明時間）"
     return result
 
 

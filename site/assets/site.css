@@ -2821,7 +2821,6 @@ details.privacy-note p { margin: 0; line-height: 1.7; }
   .event-section-title + .event-day { margin-top: 0; }
   .filter-row-search .feed-filters-panel .fgroup { flex-wrap: wrap !important; overflow: visible !important; -webkit-mask-image: none !important; mask-image: none !important; padding-right: 0 !important; }
   .filter-row-search .feed-filters-panel .filter-row { padding: 6px 0; border-top: 1px solid var(--color-border-subtle); }
-  .filter-row-search .feed-filters-panel .fchip { height: 36px; }
 }
 /* ---------- 待確認清單 ---------- */
 .quality-page { max-width: 900px; }
@@ -3183,4 +3182,50 @@ input[type="radio"]:checked::before { content: ""; width: 10px; height: 10px; bo
 @media (max-width: 700px) {
   .actions-secondary { flex-wrap: nowrap; width: 100%; }
   .actions-secondary .btn, .actions-secondary .btn:first-child { flex: 1 1 auto; justify-content: center; padding: 0 8px; gap: 5px; font-size: 0.85rem; white-space: nowrap; }
+}
+
+/* ---------- h16-5 ---------- */
+/* 色條：校外一律中性灰，每個畫面同一套 */
+.agd-ev { border-left-color: var(--color-border-strong); }
+.agd-ev.ev-nycu, .ev-row-nycu { border-left-color: var(--accent-line); }
+.agd-ev.ev-nthu { border-left-color: var(--chumei-plum-strong); } .agd-ev.ev-both { border-left-color: var(--chumei-both-text); }
+.ev-row-external, .ev-row-other { border-left-color: var(--color-border-strong); }
+.calendar-explorer .cal-preview { border-left: 3px solid var(--color-border-strong); }
+.calendar-explorer .cal-preview.ev-nycu { border-left-color: var(--accent-line); }
+.calendar-explorer .cal-preview.ev-nthu { border-left-color: var(--chumei-plum-strong); }
+.calendar-explorer .cal-preview.ev-both { border-left-color: var(--chumei-both-text); }
+.cal-legend { display: flex; gap: 14px; margin: -2px 2px 8px; font-size: 0.85rem; color: var(--color-text-secondary); }
+.cal-legend span::before { content: ""; display: inline-block; width: 3px; height: 12px; margin-right: 6px; vertical-align: -1px; border-radius: 2px; background: var(--color-border-strong); }
+.cal-legend .lg-nthu::before { background: var(--chumei-plum-strong); } .cal-legend .lg-nycu::before { background: var(--accent-line); } .cal-legend .lg-both::before { background: var(--chumei-both-text); }
+.agd-when { width: 3.4em; min-width: 3.4em; }
+.period-events .agd-when { width: auto; min-width: 7em; }
+/* 沒有場次的選項淡化；整份名錄都對不上時先看到說明 */
+.fchip.is-zero:not([aria-pressed="true"]) { color: var(--color-text-muted); border-style: dashed; background: none; }
+.fchip.is-zero:not([aria-pressed="true"]) .fchip-count { background: none; color: var(--color-text-muted); }
+main > .filters.no-match .filter-row:not(:has(.fchip[aria-pressed="true"]:not([data-value="all"]))) { display: none; }
+main > .filters.no-match .filters-toggle { display: none; }
+/* 捷徑亮起時自己帶取消記號 */
+.feed-hub[aria-current="true"]::after { content: "×"; margin-left: 7px; font-size: 1.05em; }
+.subscribe-filter { align-self: flex-start; display: inline-flex; align-items: center; min-height: 36px; font-size: 0.9rem; font-weight: 600; color: var(--color-text-brand); }
+.subscribe-filter[hidden] { display: none; }
+.review-note a { text-decoration: underline; text-underline-offset: 0.18em; }
+.step-no { display: inline-grid; place-items: center; width: 24px; height: 24px; margin-right: 8px; border-radius: 50%; background: var(--color-surface-soft); font-size: 0.85rem; font-weight: 700; vertical-align: 1px; }
+.is-settled .step-no { display: none; }
+.push-title strong { font-size: 1.05rem; }
+/* 帳號設定：頁內導覽 */
+.account-jump { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
+.account-jump a { display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border: 1px solid var(--color-border-subtle); border-radius: var(--radius-pill); background: var(--color-surface-raised); color: var(--color-text-primary); font-size: 0.9rem; font-weight: 600; white-space: nowrap; }
+.account-jump a:hover { border-color: var(--accent-line); text-decoration: none; }
+.account-section h2[id], .account-danger { scroll-margin-top: 72px; }
+.account-card h3 { margin: 18px 0 4px; font-size: 1rem; }
+.account-card ul:not(.submit-list) { margin: 4px 0 0; padding-left: 1.2em; color: var(--color-text-secondary); }
+.org-ev > a .org-ev-date .ended-tag { margin-left: 4px; }
+@media (max-width: 700px) {
+  .filters .feed-filters .feed-filters-panel .fchip { height: 44px; }
+  .feed-filters-panel .filter-row .label { height: 44px; }
+  .feed-filters-panel .fgroup { gap: 10px 8px; }
+  /* 地點寫得下兩行，樓層與教室不被切掉 */
+  .evr-meta, .agd-meta { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .ev-row-external, .ev-row-other { border-left-width: 3px; }
+  .account-jump { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -14px 14px; padding: 0 14px; }
 }

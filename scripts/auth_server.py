@@ -1660,7 +1660,7 @@ def _account_columns(sections: list[str]) -> str:
     if len(sections) < 4:
         return "".join(sections)
     # 「我會去」行事曆跟個人資料同欄，兩欄高度接近
-    calendar = [part for part in sections[2:-1] if "<h2>我會去的活動行事曆</h2>" in part]
+    calendar = [part for part in sections[2:-1] if "<h2 id=\"going\">" in part]
     left, right, last = sections[:2] + calendar, [part for part in sections[2:-1] if part not in calendar], sections[-1]
     return (f'<div class="account-col">{"".join(left)}</div>'
             f'<div class="account-col">{"".join(right)}</div>{last}')
@@ -1997,7 +1997,7 @@ def _account_html(
         handle_attrs, handle_error = field_error("handle")
         # ---- 個人檔案
         sections.append(f"""<section class="account-card account-section">
-        <h2>個人檔案</h2>
+        <h2 id="profile">個人檔案</h2>
         <p class="account-hint" role="status">目前個人頁：<strong>{'公開，任何人都能查看' if public else '不公開，只有你能查看'}</strong>。你可以隨時在下方調整並儲存。</p>
         <div class="profile-row">{_avatar_html(user)}<div><strong>{name}</strong><span class="profile-handle">@{handle}</span></div>
           <a class="account-bind" href="/@{handle}">查看個人頁 →</a></div>
@@ -2065,7 +2065,7 @@ def _account_html(
             status_line = "以陽明交大帳號登入"
         bind_hint = ('<p class="account-hint">綁定另一種登入方式後，用哪個帳號登入都會回到同一份追蹤與回報。若另一個帳號已有資料，會合併進目前帳號並沿用目前的公開設定；目前設為公開時，合併的追蹤與即將參加活動也會公開。</p>')
         sections.append(f"""<section class="account-card account-section">
-        <h2>登入方式</h2>
+        <h2 id="login">登入方式</h2>
         <div class="account-status"><span class="account-dot"></span>{status_line}</div>
         <dl>{''.join(rows)}</dl>
         {bind_hint}
@@ -2074,7 +2074,7 @@ def _account_html(
         # ---- 自訂活動訂閱
         feeds = saved_feeds or []
         sections.append(f"""<section class="account-card account-section">
-        <h2>我的活動訂閱{f'<span class="account-count">{len(feeds)}</span>' if feeds else ''}</h2>
+        <h2 id="feeds">我的活動訂閱{f'<span class="account-count">{len(feeds)}</span>' if feeds else ''}</h2>
         <p class="account-hint">每組訂閱都能同時提供行事曆與 RSS；修改條件後原網址會自動更新。網址等同存取權，請不要公開貼出。</p>
         {_saved_feeds_html(feeds, saved_feeds_configured)}
         </section>""")
@@ -2086,7 +2086,7 @@ def _account_html(
             cal_url = f"https://chumei.observe.tw/auth/calendar/{html.escape(calendar_token)}.ics"
             webcal = cal_url.replace("https://", "webcal://", 1)
             sections.append(f"""<section class="account-card account-section">
-        <h2>我會去的活動行事曆</h2>
+        <h2 id="going">我會去的活動行事曆</h2>
         <p class="account-hint">把這個私密連結加到 Google／Apple 行事曆，加入「我會去」的活動會自動出現、移除也會消失（行事曆每幾小時同步一次）。</p>
         <div class="account-calendar-actions" aria-label="加入行事曆">
           <a class="btn btn-primary account-action" href="{webcal}">訂閱到 Apple 行事曆</a>
@@ -2116,12 +2116,12 @@ def _account_html(
         else:
             sub_body = '<p class="account-empty">還沒有回報過連結。看到竹梅漏掉的活動，貼個連結就能幫大家補上。</p>'
         sections.append(f"""<section class="account-card account-section">
-        <h2>我的回報</h2>
+        <h2 id="reports">我的回報</h2>
         {sub_body}
         <p class="account-links"><a href="/submit/">回報新連結 →</a></p>
         </section>""")
 
-        sections.append(f"""<section class="account-card account-section account-danger">
+        sections.append(f"""<section class="account-card account-section account-danger" id="delete">
         <details><summary><h2>刪除帳號</h2><span>永久移除帳號與所有個人資料</span></summary>
         <p>刪除後無法復原。你的登入方式、追蹤的單位、「我會去」、私人行事曆與自訂訂閱、回報紀錄、推播通知，以及你在「系統狀態」和「貢獻」頁做過的設定都會一併刪除。竹梅已公開收錄的活動不受影響。</p>
         <p>舊訂閱網址立即失效；再次登入會建立新帳號。本瀏覽器的網站儲存資料也會清除。<a href="/account/privacy">隱私與資料保留說明</a></p>
@@ -2143,6 +2143,9 @@ def _account_html(
     else:
         lede = "<p>登入後可以追蹤單位、加入「我會去」的活動、回報連結，並擁有自己的個人頁。</p>"
     page_title = title if user or title != "帳號設定" else "登入"
+    jump = ('<nav class="account-jump" aria-label="帳號設定段落"><a href="#profile">個人檔案</a><a href="#login">登入方式</a>'
+            '<a href="#feeds">訂閱</a><a href="#going">我會去</a><a href="#reports">回報</a><a href="#delete">刪除帳號</a></nav>'
+            if user else "")
     logout_form = ('<form method="post" action="/auth/logout" class="account-logout account-logout-top">'
                    '<button class="btn account-action" type="submit">登出</button></form>'
                    if user else "")
@@ -2155,6 +2158,7 @@ def _account_html(
     </div>
     {logout_form}
   </div>
+  {jump}
   {alert}
   <div class="account-sections{' is-signed-in' if user else ''}">{_account_columns(sections) if user else "".join(sections)}</div>
 </section>
@@ -3110,9 +3114,11 @@ def create_app(
             <section class="account-card"><h2>我們儲存什麼</h2>
             <p>登入服務提供的識別碼、Email、名稱與頭像網址，以及你的追蹤、參加標記、活動訂閱、回報、來源優先權重與登入工作階段。竹梅不會取得你的學校或 Google 密碼。Apify 貢獻 token 加密儲存，僅用於活動來源抓取。</p>
             <h2>公開與私密</h2><p>新帳號預設不公開，可在帳號設定自行選擇。公開個人頁會顯示名稱、代號、頭像、追蹤與即將參加活動；Email 不公開。總人數匿名計算。連結回報的網址與處理結果公開，備註僅本人可見。私人行事曆與自訂訂閱網址等同存取權，可隨時換新使舊網址失效。</p>
-            <h2>刪除與保留</h2><p>在<a href="/account/">帳號設定</a>輸入確認文字即可永久刪除帳號。線上資料庫會移除登入識別、所有工作階段、追蹤、參加標記、訂閱與私密網址、回報紀錄及備註、來源權重分配、Apify 加密憑證；綁定帳號的推播訂閱也會移除。已收錄的公共活動、公開來源及不含帳號識別的統計仍保留。</p>
-            <p>刪除不會撤銷 Google、學校、Apify 等外部服務本身的帳號或授權；你可到提供者設定撤銷授權或 token。已在執行的外部抓取或推播工作可能完成。已下載的行事曆、他人保存的公開內容與其他裝置的本機偏好無法遠端收回；請自行移除。</p>
-            <p>線上帳號資料保留至你刪除為止；過期工作階段會清理。備份與伺服器存取紀錄不會因刪除立即逐筆抹除，依管理者的實際保留設定輪替；目前不承諾固定清除天數。為防止舊備份還原已刪除帳號，系統保留隨機帳號識別碼與刪除時間的最小刪除紀錄，不保留 Email 或憑證。若需處理備份中的資料，請透過網站的原始碼專案聯絡維護者。還原備份前須重新套用其後的刪除要求。</p>
+            <h2>刪除與保留</h2><p>在<a href="/account/#delete">帳號設定</a>輸入確認文字即可永久刪除帳號。</p>
+            <h3>會刪除</h3><ul><li>登入識別與所有工作階段</li><li>追蹤與參加標記</li><li>自訂訂閱與私密網址</li><li>回報紀錄及備註</li><li>來源權重分配與 Apify 加密憑證</li><li>綁定帳號的推播訂閱</li></ul>
+            <h3>會保留</h3><ul><li>已收錄的公共活動與公開來源</li><li>不含帳號識別的統計</li><li>隨機帳號識別碼與刪除時間：為防止舊備份還原已刪除帳號的最小刪除紀錄，不含 Email 或憑證</li></ul>
+            <h3>刪除做不到的事</h3><ul><li>不會撤銷 Google、學校、Apify 等外部服務本身的帳號或授權，請到提供者設定撤銷授權或 token。</li><li>已在執行的外部抓取或推播工作可能完成。</li><li>已下載的行事曆、他人保存的公開內容與其他裝置的本機偏好無法遠端收回，請自行移除。</li></ul>
+            <h3>備份與保存期限</h3><p>線上帳號資料保留至你刪除為止；過期工作階段會清理。備份與伺服器存取紀錄不會因刪除立即逐筆抹除，依管理者的實際保留設定輪替；目前不承諾固定清除天數。還原備份前須重新套用其後的刪除要求。若需處理備份中的資料，請透過網站的原始碼專案聯絡維護者。</p>
             </section></section>""",
             canonical=config.public_base_url.rstrip("/") + "/account/privacy",
         ))

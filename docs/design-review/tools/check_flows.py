@@ -51,7 +51,7 @@ async def events_filters(page, size):
     assert box['y'] + box['height'] <= SIZES[size]['height'], f'the way out of the filter panel must stay on screen: {box}'
     await done.click()
     await expect(page.locator('#more-filters')).not_to_have_attribute('open', '')
-    await page.locator('.active-filter').first.click()
+    await page.locator('.feed-hub[aria-current="true"]').click()
     await expect(page.locator('.ev-row-wrap, .grid .card')).to_have_count(before)
 
 
@@ -223,6 +223,23 @@ async def subscribe(page, size):
     await expect(page.locator('#cb-out code').first).to_contain_text('school=nthu&categories=talk')
 
 
+@flow('events: subscribe to the current filter carries the conditions over')
+async def subscribe_filter(page, size):
+    await open_events(page, '/events/?school=nthu&cat=%E6%BC%94%E8%AC%9B')
+    await page.locator('.subscribe-filter').click()
+    await expect(page.locator('#cb-out code').first).to_contain_text('custom.ics?school=nthu&categories=talk')
+    await expect(page.locator('#cb-cat .fchip[aria-pressed="true"]')).to_have_text('演講')
+
+
+@flow('notify: range comes before the switch until notifications are settled', push='off')
+async def notify_order(page, size):
+    await page.goto('/notify/')
+    await expect(page.locator('#push-toggle')).to_be_visible()
+    choose, switch = await page.locator('.notify-settings-card').bounding_box(), await page.locator('#push-card').bounding_box()
+    assert choose['y'] < switch['y'], (choose, switch)
+    await expect(page.locator('.notify-recommended')).to_be_hidden()
+
+
 @flow('stories: failure explains itself and offers a retry')
 async def stories_error(page, size):
     await page.route('**/data/stories.json', lambda route: route.fulfill(status=500, body='{}'))
@@ -245,6 +262,8 @@ async def login_cancelled(page, size):
 @flow('account: delete stays folded and needs the typed phrase', session='in')
 async def account_delete(page, size):
     await page.goto('/account/')
+    for anchor in await page.locator('.account-jump a').evaluate_all('(links) => links.map((a) => a.hash)'):
+        await expect(page.locator(anchor)).to_have_count(1)
     button = page.locator('.account-danger button[type="submit"]')
     await expect(button).to_be_hidden()
     await page.locator('.account-danger summary').click()
