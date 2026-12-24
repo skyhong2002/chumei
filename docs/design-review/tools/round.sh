@@ -14,7 +14,7 @@ sleep 1
 for i in $(seq 1 30); do curl -sf -o /dev/null "http://127.0.0.1:$PORT/" && break; sleep 1; done
 cd "$T"
 for try in 1 2 3; do
-  RESUME=1 nice "$PY" capture.py site "http://127.0.0.1:$PORT" "$R/sets/new-$N" --session-file "$R/builds/new/session.txt" > "$R/cap$N.log" 2>&1 || true
-  [ "$(ls "$R/sets/new-$N" | wc -l)" -ge 88 ] && break; sleep 60
+  RESUME=1 nice "$PY" capture.py "http://127.0.0.1:$PORT" "$R/sets/new-$N" --session-file "$R/builds/new/session.txt" > "$R/cap$N.log" 2>&1 || true
+  [ "$(ls "$R/sets/new-$N" | wc -l)" -ge 174 ] && break; sleep 60
 done
 ls "$R/sets/new-$N" | wc -l
