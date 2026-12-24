@@ -40,7 +40,7 @@ def render(reply):
             lines.append(f"{clock}<a href=\"{e['url']}\">{html.escape(e['title'])}</a>")
             lines.append(html.escape("｜".join(x for x in (e["where"], e["organizer"]) if x)))
     if reply["more"]:
-        lines += ["", f"還有 {reply['more']} 場，按下方按鈕看完整清單。"]
+        lines += ["", f"還有 {reply['more']} 場，按下方按鈕到網站繼續看。"]
     return "\n".join(lines)
 
 
@@ -50,7 +50,7 @@ QUICK_QUERIES = [["今天", "明天", "這週末"], ["下週", "演講", "市集
 def keyboard(reply):
     """有結果時附網站連結按鈕；說明與查無結果時給可以直接點的查詢範例。"""
     if reply["kind"] == "events":
-        return {"inline_keyboard": [[{"text": "在網站看全部", "url": reply["footer"]}]]}
+        return {"inline_keyboard": [[{"text": "在網站看更多", "url": reply["footer"]}]]}
     if reply["kind"] == "org":
         return {"inline_keyboard": [[{"text": "開啟單位頁", "url": reply["url"]}]]}
     return {"keyboard": [[{"text": text} for text in row] for row in QUICK_QUERIES],

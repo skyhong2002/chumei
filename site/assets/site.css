@@ -3133,12 +3133,12 @@ input[type="radio"]:checked::before { content: ""; width: 10px; height: 10px; bo
   main:has(> .events-filters) > .hero h1 { margin: 0 0 6px; font-size: 1.4rem; }
   main:has(> .events-filters) > .hero p { position: absolute; }
   .events-filters { margin: 0; padding: 0 0 4px; gap: 8px; }
-  .filter-row-time { display: none; }
+  .events-compact .filter-row-time, .data-pending .filter-row-time { display: none; }
   main:has(> .events-filters) .results-section:not(#map-view) { margin-top: 4px; }
   main:has(> .events-filters) .section-head { margin: 0; min-height: 40px; }
   /* 載入中先留住和載入後同高的兩列 */
-  .events-filters:not(:has(.quick-row))::after { content: ""; height: 40px; border-radius: var(--radius-pill); width: 70%; background: var(--color-surface-soft); }
-  body:not(.events-compact) main:has(> .events-filters) > .hero .feed-hubs, body:not(.events-compact) main:has(> .events-filters) .sort-toggle { display: none; }
+  .data-pending .events-filters::after { content: ""; height: 40px; border-radius: var(--radius-pill); width: 70%; background: var(--color-surface-soft); }
+  .data-pending main:has(> .events-filters) > .hero .feed-hubs, .data-pending main:has(> .events-filters) .sort-toggle { display: none; }
   main:has(> .events-filters) .event-section-title + .event-day { margin: 0; padding: 8px 2px; }
   .feed-hubs[hidden] { display: none; }
   .view-menu > summary { min-height: 40px; padding: 0 14px; font-size: 0.875rem; }

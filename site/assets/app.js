@@ -1937,13 +1937,18 @@
     try {
       var kept = JSON.parse(sessionStorage.getItem(key) || "null");
       sessionStorage.removeItem(key);
-      if (bad && kept) Object.keys(kept).forEach(function (name) { if (form.elements[name]) form.elements[name].value = kept[name]; });
+      if (bad && kept) Object.keys(kept).forEach(function (name) { 
+        var field = form.elements[name];
+        if (!field) return;
+        if (field.type === "checkbox") field.checked = !!kept[name];  // 公開設定要跟著保留，不然會悄悄變回原值
+        else field.value = kept[name];
+      });
     } catch (e) {}
     // 網址帶著 #submit 時瀏覽器會在載入後重設焦點，等它做完再移
     if (bad) window.addEventListener("load", function () { setTimeout(function () { bad.focus(); }, 0); });
     form.addEventListener("submit", function () {
       var values = {};
-      form.querySelectorAll('input[type="text"], input[type="url"], input:not([type])').forEach(function (input) { values[input.name] = input.value; });
+      form.querySelectorAll('input[type="text"], input[type="url"], input:not([type]), input[type="checkbox"]').forEach(function (input) { values[input.name] = input.type === "checkbox" ? input.checked : input.value; });
       try { sessionStorage.setItem(key, JSON.stringify(values)); } catch (e) {}
     });
   }); }
@@ -1958,7 +1963,7 @@
       if (!eventHasNotEnded(e) || shown >= 8) { card.remove(); return; }
       shown++;
       var d = new Date(e.start_at), n = daysFromToday(d), day = card.querySelector(".soon-day");
-      if (day) day.textContent = d <= new Date() ? "進行中" : n === 0 ? "今天" : n === 1 ? "明天" : monthDay(d);
+      if (day) day.textContent = d <= new Date() && ongoingLabel(e) ? "進行中" : n === 0 ? "今天" : n === 1 ? "明天" : monthDay(d);
     });
     if (!shown) soon.hidden = true;
   }
@@ -1976,7 +1981,7 @@
     if (isNaN(start.getTime())) return;
     var days = daysFromToday(start), ended = !eventHasNotEnded(e), label;
     if (ended) label = "已結束";
-    else if (start <= new Date()) label = "進行中";
+    else if (start <= new Date() && ongoingLabel(e)) label = "進行中";
     else label = days === 0 ? "今天" : days === 1 ? "明天" : days + " 天後";
     when.insertAdjacentHTML("beforeend", ' <span class="when-badge' + (ended ? " is-ended" : days <= 1 ? " is-near" : "") + '">' + label + "</span>");
     if (!ended) return;
@@ -2504,7 +2509,7 @@
       }
       groups[key].events.push(e);
     });
-    order.sort(function (a, b) { return (a === "ongoing" ? 0 : 1) - (b === "ongoing" ? 0 : 1); });
+    order.sort(function (a, b) { return (a === "ongoing" ? -Infinity : Number(a)) < (b === "ongoing" ? -Infinity : Number(b)) ? -1 : 1; });
     return order.map(function (key) { return groups[key]; });
   }
 
@@ -2671,8 +2676,9 @@
       if (value("reg") !== "all" && e.reg !== value("reg")) return false;
       if (value("fee") !== "all" && e.fee !== value("fee")) return false;
       if (state.q) {
-        var hay = (e.title + " " + (e.summary || "") + " " + (e.organizer || "") + " " + (e.venue || "")).toLowerCase();
-        if (hay.indexOf(state.q.toLowerCase()) === -1) return false;
+        // 和查詢 Bot 同一套規則：以空白分開的每個詞都要出現，說明文字也算
+        var hay = [e.title, e.summary, e.description, e.organizer, e.venue].join(" ").toLowerCase();
+        if (!state.q.toLowerCase().split(/\s+/).every(function (term) { return hay.indexOf(term) >= 0; })) return false;
       }
       return true;
     }
@@ -2698,32 +2704,50 @@
 
     // 手機：時間收成一個下拉、和三個捷徑排同一列；排序與檢視收進一個選單。
     // 同組任務實測：第一場活動由 446px 提前到約 300px，只看清大仍是一下。
-    var timeSelect = null, viewSummary = null;
-    if (window.innerWidth <= 700 && chipGroups.time) {
+    var timeSelect = null, viewSummary = null, quickRow = null, viewMenu = null;
+    var narrow = window.matchMedia("(max-width: 700px)");
+    var hubHome = document.querySelector(".hero .feed-hubs");
+    var viewToggle = document.querySelector(".results-section .section-head .view-toggle");
+    var sortToggle = document.querySelector(".results-section .section-head .sort-toggle");
+    function buildCompact() {
       timeSelect = document.createElement("select");
       timeSelect.className = "time-select";
       timeSelect.setAttribute("aria-label", "時間範圍");
       timeSelect.addEventListener("change", function () { chipGroups.time.buttons[timeSelect.value].click(); });
-      var quickRow = document.createElement("div");
+      quickRow = document.createElement("div");
       quickRow.className = "quick-row";
       quickRow.appendChild(timeSelect);
-      hubLinks.forEach(function (link) { quickRow.appendChild(link); });
-      var timeRow = document.querySelector(".filter-row-time");
-      timeRow.parentNode.insertBefore(quickRow, timeRow);
-      var emptyHubs = document.querySelector(".hero .feed-hubs");
-      if (emptyHubs) emptyHubs.hidden = true;
-      var viewMenu = document.createElement("details");
+      viewMenu = document.createElement("details");
       viewMenu.className = "btn-menu view-menu";
       viewMenu.innerHTML = '<summary class="btn"></summary><div class="btn-menu-list"></div>';
       viewSummary = viewMenu.querySelector("summary");
-      var head = document.querySelector(".results-section .section-head .view-toggle").parentNode;
-      viewMenu.lastChild.appendChild(head.querySelector(".sort-toggle"));
-      viewMenu.lastChild.appendChild(head.querySelector(".view-toggle"));
-      head.appendChild(viewMenu);
       viewMenu.addEventListener("click", function (event) { if (event.target.closest(".fchip")) viewMenu.open = false; });
       document.addEventListener("click", function (event) { if (!viewMenu.contains(event.target)) viewMenu.open = false; });
-      document.body.classList.add("events-compact");
     }
+    // 旋轉手機或縮放視窗時，同一組控制項在兩種排法之間搬動，不重建、不遺失狀態
+    function applyWidth() {
+      if (!chipGroups.time || !viewToggle || !sortToggle) return;
+      var head = document.querySelector(".results-section:not(#map-view) .section-head");
+      if (narrow.matches) {
+        if (!quickRow) buildCompact();
+        hubLinks.forEach(function (link) { quickRow.appendChild(link); });
+        var timeRow = document.querySelector(".filter-row-time");
+        timeRow.parentNode.insertBefore(quickRow, timeRow);
+        viewMenu.lastChild.appendChild(sortToggle);
+        viewMenu.lastChild.appendChild(viewToggle);
+        head.appendChild(viewMenu);
+      } else if (quickRow) {
+        hubLinks.forEach(function (link) { hubHome.appendChild(link); });
+        head.appendChild(sortToggle);
+        head.appendChild(viewToggle);
+        quickRow.remove();
+        viewMenu.remove();
+      }
+      if (hubHome) hubHome.hidden = narrow.matches;
+      document.body.classList.toggle("events-compact", narrow.matches);
+    }
+    applyWidth();
+    narrow.addEventListener("change", function () { applyWidth(); render(); });
     function syncCompact() {
       if (!timeSelect) return;
       timeSelect.innerHTML = (rangeLabel() ? '<option value="" selected>' + rangeLabel() + "</option>" : "") + chipGroups.time.options.map(function (o) {
@@ -3057,6 +3081,9 @@
       if (CAT_SLUG[state.cat]) qs.set("categories", CAT_SLUG[state.cat]);
       if (state.campus !== "all") qs.set("campuses", state.campus);
       if (state.org !== "all") qs.set("organizers", state.org);
+      var left = [state.q && "搜尋字", state.reg !== "all" && "報名", state.fee !== "all" && "費用", state.follow === "on" && "追蹤", state.going === "on" && "我會去",
+        state.school === "both" && "兩校聯合"].filter(Boolean);
+      subscribeLink.textContent = left.length ? "訂閱這些條件（不含" + left.join("、") + "）→" : "訂閱這些條件 →";
       subscribeLink.hidden = !qs.toString();
       subscribeLink.href = "/subscribe/?" + qs.toString() + "#custom";
     }
@@ -3073,11 +3100,18 @@
           '<p class="empty-state-body">不是你的篩選條件造成的。可能是新的公告還沒整理進來，也可能是資料更新中斷。</p>' +
           '<div class="empty-state-actions"><a class="btn btn-primary" href="/status/">看資料更新狀態</a><a class="btn" href="/submit/">回報活動</a></div></div>';
       }
+      var wider = location.pathname + stateUrl({ time: "upcoming", from: "", to: "" });
+      if (!state.q && state.going === "on" && window.chumeiGoing && window.chumeiGoing.any()) {
+        return emptyState("這段時間沒有你要去的活動", "你有標記「我會去」的活動，但不在目前的時間或條件裡。", wider, "看未來全部");
+      }
+      if (!state.q && state.follow === "on" && !(window.chumeiFollow && window.chumeiFollow.following().length)) {
+        return emptyState("還沒有追蹤任何單位", "在活動或單位頁按「追蹤主辦」，這裡就只列出它們的活動。", "/source/", "找單位追蹤");
+      }
       if (!state.q && state.going === "on") {
         return emptyState("還沒有加入「我會去」的活動", "在活動上按「我會去」，它會收在這裡，前一天也能收到提醒。", "/events/", "看接下來的活動");
       }
       if (!state.q && state.follow === "on") {
-        return emptyState("追蹤的單位最近沒有活動", "可以把時間放寬，或多追蹤幾個單位。", "/source/", "找單位追蹤");
+        return emptyState("追蹤的單位最近沒有活動", "可以把時間放寬，或多追蹤幾個單位。", wider, "看未來全部");
       }
       if (!state.q) {
         return emptyState("沒有符合條件的活動", "試著放寬篩選，或把時間改成「含已結束」，也會列出已經結束的活動。", "/events/?time=all", "看全部時間的活動");
@@ -3095,7 +3129,7 @@
     });
     var archiveLoading = false;
     function render() {
-      if (state.time === "all" && bundle.archive_url) {
+      if ((state.time === "all" || (state.from && bundle.coverage_start && state.from < bundle.coverage_start)) && bundle.archive_url) {
         if (archiveLoading) return;
         archiveLoading = true;
         var status = archiveStatus(listEl, render, false);
@@ -3985,6 +4019,7 @@
   window.chumeiGoing = {
     count: function (id) { return n(counts[id]); },
     isGoing: function (id) { return !!mine[id]; },
+    any: function () { return Object.keys(mine).some(function (id) { return mine[id]; }); },
     ready: function () { return ready; },
     refresh: refresh,
     reload: load

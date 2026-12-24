@@ -256,6 +256,36 @@ async def subscribe(page, size):
     await expect(page.locator('#cb-out code').first).to_contain_text('school=nthu&categories=talk')
 
 
+@flow('events: controls survive rotating or resizing the window', sizes=('desktop',))
+async def resize(page, size):
+    await open_events(page)
+    for _ in range(2):
+        await page.set_viewport_size({'width': 390, 'height': 844})
+        await expect(page.locator('.time-select')).to_be_visible()
+        await expect(page.locator('.view-menu > summary')).to_be_visible()
+        await expect(page.locator('.quick-row .feed-hub')).to_have_count(3)
+        await page.set_viewport_size({'width': 1280, 'height': 800})
+        await expect(page.locator('#f-time .fchip').first).to_be_visible()
+        await expect(page.locator('#f-sort')).to_be_visible()
+        await expect(page.locator('.hero .feed-hub').first).to_be_visible()
+        await expect(page.locator('.quick-row')).to_have_count(0)
+
+
+@flow('events: words may appear anywhere, like the bot')
+async def search_words(page, size):
+    await open_events(page, '/events/?time=upcoming')
+    title = await page.locator('.evr-title').first.inner_text()
+    await page.fill('#search', f'{title[-2:]} {title[:2]}')
+    await expect(page.locator('.evr-title', has_text=title).first).to_be_visible()
+
+
+@flow('events: a marked event outside the range is not called missing', session='in')
+async def going_range(page, size):
+    await page.route('**/auth/events', lambda route: route.fulfill(json={'ok': True, 'authenticated': True, 'counts': {}, 'going': ['evt_nowhere']}))
+    await open_events(page, '/events/?going=on')
+    await expect(page.locator('.empty-state-title')).to_have_text('這段時間沒有你要去的活動')
+
+
 @flow('events: subscribe to the current filter carries the conditions over')
 async def subscribe_filter(page, size):
     await open_events(page, '/events/?school=nthu&cat=%E6%BC%94%E8%AC%9B')
@@ -304,6 +334,18 @@ async def account_delete(page, size):
     await page.fill('.account-danger input[name="confirmation"]', '刪除')
     assert not await page.locator('.account-danger form').evaluate('(form) => form.checkValidity()')
     assert not await page.locator('input[name="public"]').is_checked(), 'profile must stay private by default'
+
+
+@flow('account: withdrawing the public profile survives a rejected handle', session='public', sizes=('desktop',))
+async def consent_survives(page, size):
+    await page.goto('/account/')
+    consent = page.locator('input[name="public"]')
+    await expect(consent).to_be_checked()
+    await consent.uncheck()
+    await page.fill('input[name="handle"]', 'mei_lin')
+    await page.locator('.account-profile-form button.btn-primary').click()
+    await expect(page.locator('#handle-error')).to_be_visible()
+    await expect(consent).not_to_be_checked()
 
 
 @flow('submit: wrong link is rejected before sending', session='in')

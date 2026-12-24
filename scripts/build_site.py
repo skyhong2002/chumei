@@ -2133,7 +2133,7 @@ def org_pages(entries, events):
                         + '</ul><p class="src-desc">依社團近期公開貼文整理，實際時間以社團公告為準。</p>')
         if upcoming:
             # 有跨日活動時標題才提「進行中」；只看活動本身的起訖，不隨建站時刻改變。
-            heading = "進行中與即將舉行" if any((e.get("end_at") or "")[:10] > e["start_at"][:10] for e in upcoming) else "即將舉行"
+            heading = "進行中與即將舉行" if any(spans_days(e) for e in upcoming) else "即將舉行"
             left.append(f'<h2>{heading}（{len(upcoming)}）</h2><ul class="org-evs">'
                         + "".join(ev_row(e, going=True) for e in upcoming) + "</ul>")
         if past:
@@ -2833,9 +2833,17 @@ def clock_label(e, start):
     return "未註明時間" if e.get("all_day") or (start.hour, start.minute) == (0, 0) else f"{start:%H:%M}"
 
 
+def spans_days(e):
+    start, end = _iso_dt(e["start_at"]), _iso_dt(e.get("end_at"))
+    if not start or not end or end.date() <= start.date():
+        return False
+    return bool(e.get("all_day")) or (end.replace(tzinfo=end.tzinfo or TZ_TAIPEI) - start.replace(tzinfo=start.tzinfo or TZ_TAIPEI)) >= timedelta(days=1)
+
+
 def event_when(e):
-    """單位頁與「更多活動」的時間：跨日活動寫起訖日，免得看起來像已經過了的單日活動。"""
-    if (e.get("end_at") or "")[:10] > e["start_at"][:10]:
+    """單位頁與「更多活動」的時間：為期一天以上的寫起訖日，免得看起來像已經過了的單日活動；
+    只是跨過午夜的活動仍寫開始時刻。"""
+    if spans_days(e):
         return f'{fmt_dt(e["start_at"], True)[:-3]}–{fmt_dt(e["end_at"], True)[5:-3]}'
     return fmt_dt(e["start_at"], e.get("all_day"))
 
@@ -2865,7 +2873,7 @@ def event_day_groups(events, now, near=True):
             groups[key] = []
             order.append(key)
         groups[key].append(e)
-    order.sort(key=lambda key: key != "ongoing")  # 進行中排最前，其餘維持時間順序
+    order.sort(key=lambda key: date.min if key == "ongoing" else key)  # 進行中排最前，其餘依日期
     return [("<strong>進行中</strong>" if key == "ongoing" else _day_heading(key, now.date() if near else None), groups[key]) for key in order]
 
 

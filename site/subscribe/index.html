@@ -180,7 +180,7 @@
   document.addEventListener("click",function(ev){
     var b=ev.target.closest("[data-copy]");
     if(!b) return;
-    navigator.clipboard.writeText(b.dataset.copy).then(function(){var label=b.querySelector(".fchip-label");var old=b.textContent;if(label)label.textContent="已複製 ✓";else b.textContent="已複製 ✓";setTimeout(function(){if(label)label.textContent="複製";else b.textContent=old;},1200);});
+    navigator.clipboard.writeText(b.dataset.copy).then(function(){var label=b.querySelector(".fchip-label");var old=(label||b).textContent;if(old.indexOf("已複製")===0)return;if(label)label.textContent="已複製 ✓";else b.textContent="已複製 ✓";setTimeout(function(){(label||b).textContent=old;},1200);});
   });
   function applyFeed(feed){
     editId=feed.id||"";rule=feed.rule;nameTouched=true;document.getElementById("cb-name").value=feed.name||"";

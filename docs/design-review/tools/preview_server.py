@@ -82,7 +82,7 @@ def seed(store, submissions):
             row = row.get('submission', row)
             if status != 'pending':
                 submissions.update(row['id'], status, reason, **({'event_url': link} if link else {}))
-    return {'in': store.create_session(user['id']), 'new': store.create_session(fresh['id'])}
+    return {'in': store.create_session(user['id']), 'new': store.create_session(fresh['id']), 'public': store.create_session(public['id'])}
 
 
 def fictional_contributions():

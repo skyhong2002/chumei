@@ -69,7 +69,7 @@ def render(reply):
             lines.append("｜".join(x for x in (e["where"], e["organizer"]) if x))
             lines.append(e["url"])
     if reply["more"]:
-        lines += ["", f"還有 {reply['more']} 場，完整清單：", reply["footer"]]
+        lines += ["", f"還有 {reply['more']} 場，到網站繼續看：", reply["footer"]]
     return "\n".join(lines)
 
 
@@ -96,7 +96,7 @@ def flex(reply):
                      + ([_text(detail, size="xs", color="#5B6478", maxLines=2)] if detail else [])},
                 ],
             })
-    label = f"看全部 {len(reply['events']) + reply['more']} 場" if reply["more"] else "在網站看清單"
+    label = "在網站看更多" if reply["more"] else "在網站看清單"
     return {
         "type": "flex",
         "altText": render(reply)[:400],

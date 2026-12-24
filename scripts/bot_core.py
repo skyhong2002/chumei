@@ -225,7 +225,8 @@ def describe(q):
 
 
 def site_url(q):
-    """帶著同一組條件（含起訖日）的活動總覽網址，點進去的場次和回覆一致。"""
+    """帶著同一組條件（含起訖日）的活動總覽網址，不用重新篩選。
+    網站還會列出期間內仍在進行的展覽等活動，場次可能比回覆多，所以文案不寫總數。"""
     params = {"school": q["school"], "campus": q["campus"], "cat": q["category"], "q": q["keyword"]}
     if q["time"]:
         start, end = q["time"][0], q["time"][1] - timedelta(days=1)  # end 是排除端點
