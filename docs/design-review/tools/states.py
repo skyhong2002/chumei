@@ -81,7 +81,8 @@ STATES = [
     # Added in the h16 climb: roles, exceptions and entry points the first list missed
     s('home-menu', '/', click=['.nav-more > summary'], viewport_only=True),
     s('home-search-empty', '/', click=['.topbar-search:visible, .nav-search:visible'], type='zzqxv', viewport_only=True),
-    s('home-column-filter', '/', click=['.feed-col .col-picker > summary >> visible=true'], viewport_only=True),
+    # desktop: the column's own menu; phones hide that header (one column) and use the top-left button
+    s('home-column-filter', '/', click=['.feed-col .col-picker > summary:visible, .feed-tabs-row .feed-filters > summary:visible'], viewport_only=True),
     s('events-hub', '/events/nthu/'),
     s('quality', '/quality/'),
     s('events-list', '/events/?mode=list'),

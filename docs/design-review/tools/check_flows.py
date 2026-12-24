@@ -175,6 +175,39 @@ async def home_soon(page, size):
     await expect(page).to_have_url(re.compile(re.escape(href)))
 
 
+@flow('home: post filter opens, narrows and closes with its own button', sizes=('mobile',))
+async def home_filter(page, size):
+    await page.goto('/')
+    await page.wait_for_selector('#pf-school .fchip', state='attached')
+    await page.locator('.feed-tabs-row .feed-filters > summary').click()
+    await page.locator('#pf-school .fchip[data-value="nthu"]').click()
+    await expect(page).to_have_url(re.compile('school=nthu'))
+    done = await page.locator('.feed-tabs-row .sheet-done').bounding_box()
+    assert done['y'] + done['height'] <= SIZES[size]['height'], done
+    await page.locator('.feed-tabs-row .sheet-done').click()
+    await expect(page.locator('.feed-tabs-row .feed-filters-panel')).to_be_hidden()
+
+
+@flow('phone: an active shortcut that scrolled away is still listed and removable', sizes=('mobile',))
+async def phone_active(page, size):
+    await open_events(page, '/events/?cat=%E6%BC%94%E8%AC%9B')
+    await expect(page.locator('.active-filter')).to_have_text(re.compile('演講'))
+    await page.locator('.active-filter').click()
+    await expect(page).not_to_have_url(re.compile('cat='))
+
+
+@flow('home: the sidebar does not change when the script takes over', sizes=('desktop',))
+async def sidebar_static(page, size):
+    labels = "() => [...document.querySelectorAll('.site-nav > a, .site-nav > button')].map((el) => el.innerText.trim())"
+    await page.route('**/assets/app.js*', lambda route: route.abort())
+    await page.goto('/')
+    before = await page.evaluate(labels)
+    await page.unroute('**/assets/app.js*')
+    await page.reload()
+    await page.wait_for_selector('.nav-more-menu .mi', state='attached')
+    assert before == await page.evaluate(labels), before
+
+
 @flow('calendar: pick a day, open the remaining period events')
 async def calendar(page, size):
     await page.goto('/calendar/')
@@ -359,11 +392,12 @@ async def run_one(browser, base, tokens, item, size_name, failures):
 
 async def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument('--only', help='run flows whose name contains this text')
     parser.add_argument('base')
     parser.add_argument('--session-file', type=Path, required=True)
     a = parser.parse_args()
     tokens, failures = json.loads(a.session_file.read_text()), []
-    queue = [(item, size) for item in FLOWS for size in item[3]]
+    queue = [(item, size) for item in FLOWS for size in item[3] if not a.only or a.only in item[0]]
     async with async_playwright() as p:
         browser = await p.chromium.launch()
 

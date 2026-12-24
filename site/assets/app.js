@@ -850,6 +850,7 @@
       posts.forEach(function (p) { p.events.forEach(function (e) { feedCats[e.category || "其他"] = 1; }); });
       var CAT_OPTS = [["all", "全部類型"]].concat(Object.keys(feedCats).sort().map(function (k) { return [k, k]; }));
 
+      filterSheet(document.querySelector(".feed-tabs-row .feed-filters")).done("看貼文");
       chips("pf-kind", KIND_OPTS, "kind");
       chips("pf-follow", FOLLOW_OPTS, "follow");
       chips("pf-school", SCHOOL_OPTS, "school");
@@ -2552,8 +2553,8 @@
     function renderActive() {
       var on = MORE_KEYS.filter(function (k) { return state[k] && state[k] !== "all"; });
       if (rangeLabel()) on.unshift("range");
-      // 上方捷徑已亮起並可直接取消的條件，不在這裡重複列一次
-      var shownAbove = hubLinks.map(function (link) { return HUB_FILTER[link.getAttribute("href")]; }).filter(function (rule) { return rule && state[rule[0]] === rule[1]; }).map(function (rule) { return rule[0]; });
+      // 桌機上方捷徑已亮起並可直接取消的條件，不重複列一次；手機的捷徑列會橫向捲出畫面，仍要列出
+      var shownAbove = document.body.classList.contains("events-compact") ? [] : hubLinks.map(function (link) { return HUB_FILTER[link.getAttribute("href")]; }).filter(function (rule) { return rule && state[rule[0]] === rule[1]; }).map(function (rule) { return rule[0]; });
       on = on.filter(function (k) { return shownAbove.indexOf(k) < 0; });
       activeBar.hidden = !on.length;
       activeBar.innerHTML = on.length ? '<span class="active-filters-label">已選條件</span>' + on.map(function (k) {
