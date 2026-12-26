@@ -36,15 +36,16 @@ SCRIPT = r"""
 <script>
 (() => {
   const state={data:null,auth:false,weights:{},myWeights:{},quota:null,pending:false,filter:'',platform:'',status:'',backend:'',limit:120,sort:'status',direction:'asc'};
-  const fmtTime=value=>{if(!value)return '尚無紀錄';const d=typeof value==='number'?new Date(value*1000):new Date(value);return isNaN(d)?'尚無紀錄':new Intl.DateTimeFormat('zh-TW',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Taipei'}).format(d)};
+  const fmtTime=value=>{if(!value)return '尚無紀錄';const d=typeof value==='number'?new Date(value*1000):new Date(value);return isNaN(d)?'尚無紀錄':new Intl.DateTimeFormat('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'Asia/Taipei'}).format(d)};
   const fmtInterval=h=>{if(h==null)return '累積中';if(h<48)return `${h.toFixed(Number.isInteger(h)?0:h<10?1:0)} 小時`;return `${(h/24).toFixed(h<96?1:0)} 天`};
   const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const chip=(label,count,value,kind)=>`<button class="fchip" data-${kind}-filter="${esc(value)}" aria-pressed="${value===''?'true':'false'}"><span class="fchip-label">${label}</span><span class="fchip-count">${Number(count).toLocaleString()}</span></button>`;
   function renderSummary(){
     const d=state.data,c=d.counts,a=d.apify||{},usage=d.apiUsage||{},inc=d.incidents||[];
     document.querySelector('#status-incidents').innerHTML=inc.length?inc.map(i=>{const tech=/Apify|額度|quota/i.test(i.title+' '+i.detail);const title=tech?'部分社群來源更新較慢':i.title;const detail=tech?'部分來源的更新間隔暫時拉長，活動與貼文仍會持續更新。':i.detail;return `<article class="status-incident ${i.severity==='major'?'is-major':'is-minor'}"><div class="status-incident-head"><span class="status-incident-badge">${i.severity==='major'?'暫停中':'降速中'}</span><strong>${esc(title)}</strong></div><p>${esc(detail)}</p>${i.until?`<span class="status-incident-until">預計 ${fmtTime(i.until)} 恢復嘗試</span>`:''}</article>`}).join(''):'<p class="status-incident-none">目前沒有額度或冷卻事件；資料新鮮度請看下方覆蓋指標。</p>';
-    document.querySelector('#status-totals').innerHTML=[['監測來源',c.sources],['成功且未逾期',c.fresh],['等待排程',c.due],['暫停／受限',c.blocked],['錯誤',c.errors]].map(([label,value])=>`<article class="status-total"><span>${label}</span><strong>${Number(value).toLocaleString()}</strong></article>`).join('');
-    document.querySelector('#status-filters').innerHTML=chip('全部',c.sources,'','status')+chip('成功且未逾期',c.fresh,'ok','status')+chip('等待排程',c.due,'due','status')+chip('暫停／受限',c.blocked,'blocked','status')+chip('錯誤',c.errors,'error','status');
+    document.querySelector('#status-totals').innerHTML=[['監測來源',c.sources],['正常更新',c.fresh],['排隊中',c.due],['暫停中',c.blocked],['錯誤',c.errors]].map(([label,value])=>`<article class="status-total"><span>${label}</span><strong>${Number(value).toLocaleString()}</strong></article>`).join('');
+    const lead=document.querySelector('#status-lead');if(lead)lead.textContent=`${Number(c.sources).toLocaleString()} 個來源中，${Number(c.fresh).toLocaleString()} 個正常更新。`;
+    document.querySelector('#status-filters').innerHTML=chip('全部',c.sources,'','status')+chip('正常更新',c.fresh,'ok','status')+chip('排隊中',c.due,'due','status')+chip('暫停中',c.blocked,'blocked','status')+chip('錯誤',c.errors,'error','status');
     const coverage=d.coverage||{},stories=d.coverageByKind?.instagram_story||{};
     document.querySelector('#coverage-note').textContent=`最近 24 小時成功 ${coverage.success24h||0} / ${c.sources||0}；7 天內 ${coverage.success7d||0}。未達各來源更新目標 ${coverage.missedTarget||0}（${coverage.missedTargetPercent||0}%），超過兩倍間隔 ${coverage.overdueTwoIntervals||0}；無成功紀錄 ${coverage.neverSucceeded||0}。限動 24 小時內成功 ${stories.success24h||0} / ${stories.sources||0}，${stories.storyTargetsOver24h||0} 個來源間隔超過 24 小時，無法保證捕捉每則限動。額度等待 ${coverage.quotaWait||0}、帳號無法取得 ${coverage.accountUnavailable||0}、抓取錯誤 ${coverage.fetchErrors||0}。連續三次無內容 ${coverage.emptySuccessStreaks||0}（需檢查，也可能沒有新內容）。成功只代表端點查詢成功。`;
     const platforms=['Instagram','Facebook','Threads','X','校園公告'];
@@ -95,7 +96,7 @@ SCRIPT = r"""
   function weightControls(s){
     const weight=Number(state.weights[s.id]||0),mine=Number(state.myWeights[s.id]||0);
     const canAdd=state.auth&&Number(state.quota?.remainingToday||0)>0;
-    return `<div class="status-weight" role="group" aria-label="${esc(s.name)}的加權">${state.auth&&mine>0?`<button type="button" class="status-fetch status-weight-remove" data-source-request="${esc(s.id)}" data-weight-action="remove" aria-label="收回 ${esc(s.name)} 的 1 點加成" title="收回自己投入的 1 點加成" ${state.pending?'disabled':''}>−</button>`:''}<span class="status-weight-value" aria-label="總權重 ${weight}">${weight}</span>${canAdd?`<button type="button" class="status-fetch status-weight-add" data-source-request="${esc(s.id)}" data-weight-action="add" aria-label="替 ${esc(s.name)} 加 1 點權重" title="${esc(s.blockedReason||'投入 1 點 quota')}" ${state.pending||s.blockedReason?'disabled':''}>+</button>`:''}${mine>0?`<span class="status-weight-own">你投入 ${mine}</span>`:''}</div>`;
+    return `<div class="status-weight${state.auth||weight>0?'':' is-idle'}" role="group" aria-label="${esc(s.name)}的加權">${state.auth&&mine>0?`<button type="button" class="status-fetch status-weight-remove" data-source-request="${esc(s.id)}" data-weight-action="remove" aria-label="收回 ${esc(s.name)} 的 1 點加成" title="收回自己投入的 1 點加成" ${state.pending?'disabled':''}>−</button>`:''}<span class="status-weight-value" aria-label="總權重 ${weight}（優先點數）"><small>優先點數</small>${weight}</span>${canAdd?`<button type="button" class="status-fetch status-weight-add" data-source-request="${esc(s.id)}" data-weight-action="add" aria-label="替 ${esc(s.name)} 加 1 點權重" title="${esc(s.blockedReason||'投入 1 點 quota')}" ${state.pending||s.blockedReason?'disabled':''}>+</button>`:''}${mine>0?`<span class="status-weight-own">你投入 ${mine}</span>`:''}</div>`;
   }
   const sortOptions={name:['來源／內容','asc','來源名稱與內容'],backend:['爬取方式','asc','爬取方式'],status:['狀態','asc','錯誤、受限、等待、正常'],recent:['最近抓取','desc','最近嘗試時間'],next:['下次／頻率','asc','下次抓取時間'],weight:['加權','desc','來源總權重']};
   const statusRank={error:0,blocked:1,due:2,ok:3};
@@ -141,8 +142,9 @@ SCRIPT = r"""
     state.direction=toggle&&state.sort===key?(state.direction==='asc'?'desc':'asc'):sortOptions[key][1];
     state.sort=key;state.limit=120;renderSort();if(state.data)renderRows();
   }
+  const readableBackend=name=>({'Instagram public':'公開頁面','Instagram Stories':'公開頁面','RSSHub':'公開訂閱源','Apify':'付費抓取服務','NYCU Open Data':'校方資料介面'})[name]||name;
   function renderRows(){const q=state.filter.toLowerCase();const rows=state.data.sources.filter(s=>(!q||`${s.name} ${s.username} ${s.backend} ${s.kindLabel||''}`.toLowerCase().includes(q))&&(!state.platform||s.platform===state.platform)&&(!state.status||s.status===state.status)&&(!state.backend||s.backend===state.backend)).sort(compareSources);const visible=rows.slice(0,state.limit);document.querySelector('#source-count').textContent=`顯示 ${visible.length.toLocaleString()} / ${rows.length.toLocaleString()} 筆${state.backend?` · ${state.backend}`:''}`;
-    const items=visible.map(s=>{const blockedLabel=(s.blockedReason||'').includes('冷卻')?'冷卻中':'額度受限';return `<div class="status-src-row"><div class="status-row-name"><div class="status-name">${esc(s.name)}</div><div class="status-sub">${esc(s.platform)} ${esc(s.kindLabel||'')} · ${esc(s.username)}</div></div><div class="status-backend">${esc(s.backend)}</div><div class="status-row-status"><span class="status-chip ${s.status}">${s.status==='ok'?'未逾期':s.status==='due'?(s.missedTarget?'未達更新目標':'等待排程'):s.status==='blocked'?blockedLabel:s.errorCategory==='account_unavailable'?'帳號無法取得':'抓取錯誤'}</span>${s.lastError?`<details class="status-error-details"><summary>查看詳情</summary><div>${esc(s.lastError)}</div></details>`:''}</div><div class="status-time status-recent"><div>嘗試 ${fmtTime(s.lastAttempt)}</div><div class="status-sub">成功 ${fmtTime(s.lastSuccess)}</div></div><div class="status-time status-next"><div>${fmtTime(s.nextDue)}${s.missedTarget?' · 更新已逾期':''}</div><div class="status-sub">目標 ${fmtInterval(s.targetIntervalHours)} · 實際 ${fmtInterval(s.averageIntervalHours)}</div></div>${weightControls(s)}</div>`}).join('');const more=visible.length<rows.length?`<button class="filter-expand status-more" data-show-more>顯示更多（還有 ${(rows.length-visible.length).toLocaleString()} 筆）</button>`:'';document.querySelector('#source-rows').innerHTML=items+more||'<p class="status-count">沒有符合的來源。</p>';}
+    const items=visible.map(s=>{const blockedLabel=(s.blockedReason||'').includes('冷卻')?'稍後再試':'暫停更新';return `<div class="status-src-row"><div class="status-row-name"><div class="status-name">${esc(s.name)}</div><div class="status-sub">${esc(s.platform)} ${esc(s.kindLabel||'')} · ${esc(s.username)}</div></div><div class="status-backend">${esc(readableBackend(s.backend))}</div><div class="status-row-status"><span class="status-chip ${s.status}">${s.status==='ok'?'正常':s.status==='due'?(s.missedTarget?'更新較慢':'排隊中'):s.status==='blocked'?blockedLabel:s.errorCategory==='account_unavailable'?'帳號無法取得':'抓取錯誤'}</span>${s.lastError?`<details class="status-error-details"><summary>查看詳情</summary><div>${esc(s.lastError)}</div></details>`:''}</div><div class="status-time status-recent"><div>成功 ${fmtTime(s.lastSuccess)}</div><div class="status-sub">最近嘗試 ${fmtTime(s.lastAttempt)}</div></div><div class="status-time status-next"><div>${fmtTime(s.nextDue)}${s.missedTarget?' · 比預定晚':''}</div><div class="status-sub">預定每 ${fmtInterval(s.targetIntervalHours)}，實際 ${fmtInterval(s.averageIntervalHours)}</div></div>${weightControls(s)}</div>`}).join('');const more=visible.length<rows.length?`<button class="filter-expand status-more" data-show-more>顯示更多（還有 ${(rows.length-visible.length).toLocaleString()} 筆）</button>`:'';document.querySelector('#source-rows').innerHTML=items+more||'<p class="status-count">沒有符合的來源。</p>';}
   async function requestFetch(id,action){
     if(state.pending)return;
     state.pending=true;renderRows();
@@ -184,15 +186,25 @@ def build() -> dict:
     sort_options = "".join(f'<option value="{key}">{label}</option>' for key, label in columns)
     content = f"""
 <section class="status-page">
-  <section class="hero"><h1>資料來源狀態</h1><p>竹梅多久檢查一次各單位的公開帳號與公告、最近一次成功是什麼時候，都列在這裡。某個單位的活動沒出現時，可以先在這裡確認它有沒有正常更新。<span class="status-snapshot" id="snapshot">最後更新：載入中…</span></p>
+  <section class="hero"><h1>系統狀態</h1><p>竹梅多久檢查一次各單位的公開帳號與公告、最近一次成功是什麼時候，都列在這裡。某個單位的活動沒出現時，可以先在這裡確認它有沒有正常更新。<span class="status-snapshot" id="snapshot">最後更新：載入中…</span></p>
   <details class="status-help"><summary>想讓某個來源更新得更快？</summary><p>登入後，每天有幾點「優先點數」可以投給想更常更新的來源：在列表右側按「＋」投入一點，按「−」收回自己投入的點數。當天投入又收回的點數會還給你；前幾天投入的點數收回後，不會增加今天能用的點數。竹梅仍會遵守各平台的存取間隔，以及每天平均分配的抓取預算。</p></details></section>
-  <p><a href="/quality/">活動資料待確認清單：場地、精確定位與報名連結可用率</a></p>
+  <p class="status-lead" id="status-lead"></p>
+  <p class="status-quality-link"><a href="/quality/">查看待確認的活動資料 →</a></p>
   <p id="snapshot-warning" role="alert" hidden></p>
   <div class="status-incidents" id="status-incidents" aria-label="進行中事件"></div>
+  <section class="filters" aria-label="來源狀態篩選">
+    <div class="filter-row filter-row-search"><label class="search-hit status-search"><span class="sr-only">搜尋來源</span><input id="source-search" type="search" placeholder="搜尋社團、單位或帳號"></label></div>
+    <div class="filter-row"><span class="label">狀態</span><span class="fgroup" id="status-filters"></span></div>
+    <div class="filter-row"><span class="label">平台</span><span class="fgroup" id="platform-filters"></span></div>
+  </section>
+  <details class="status-help status-note"><summary>更新頻率是怎麼決定的？</summary><p>同一個 Instagram 帳號會分成「貼文」與「限時動態」兩列。貼文依近期發文頻率，每 12 小時到 14 天檢查一次；限時動態依最近一次發限動的時間，每 12 小時到 7 天檢查一次。竹梅不使用自己的 Instagram 帳號登入。Facebook 粉專、限時動態與部分貼文會用到付費的抓取服務，預算每天平均分給這三項；預算不夠時，這些來源的檢查間隔會拉長，「目標」欄顯示的就是目前預算負擔得起的間隔。「實際」間隔要累積兩次以上成功紀錄才會出現。沒有新內容也算檢查成功；找不到帳號、帳號設為私人或受限時，會標成「帳號無法取得」。</p></details>
+  <p id="source-count" class="status-count"></p><p id="status-message" class="status-message" role="status"></p>
+  <div class="status-sort-mobile"><label for="source-sort">排序</label><select id="source-sort">{sort_options}</select><button type="button" class="status-sort-direction" id="source-sort-direction">↑ 升冪</button></div>
+  <div class="status-src-table"><div class="status-src-head">{sort_headers}</div><div id="source-rows"></div></div>
   <section class="status-overview" aria-label="抓取系統總覽">
-    <div class="status-section-head"><h2>系統總覽</h2><p>大數字是目前排程內的來源數</p></div>
-    <p class="status-note" id="coverage-note"></p>
+    <div class="status-section-head"><h2>系統總覽</h2><p>單位：來源數，一個帳號或公告站算一個</p></div>
     <div class="status-total-grid" id="status-totals"></div>
+    <details class="status-help"><summary>查看詳細統計</summary><p id="coverage-note"></p></details>
     <details class="status-tech">
       <summary>抓取方式與預算（技術細節）</summary>
       <article class="status-apify" id="apify-quota" aria-label="Instagram 與 Facebook 共用的 Apify API 額度"></article>
@@ -200,14 +212,6 @@ def build() -> dict:
       <div class="status-method-grid" id="method-cards"></div>
     </details>
   </section>
-  <section class="filters" aria-label="來源狀態篩選">
-    <div class="filter-row"><span class="label">狀態</span><span class="fgroup" id="status-filters"></span><label class="search-hit status-search"><span class="sr-only">搜尋來源</span><input id="source-search" type="search" placeholder="搜尋社團、單位或帳號"></label></div>
-    <div class="filter-row"><span class="label">平台</span><span class="fgroup" id="platform-filters"></span></div>
-  </section>
-  <details class="status-help status-note"><summary>更新頻率是怎麼決定的？</summary><p>同一個 Instagram 帳號會分成「貼文」與「限時動態」兩列。貼文依近期發文頻率，每 12 小時到 14 天檢查一次；限時動態依最近一次發限動的時間，每 12 小時到 7 天檢查一次。竹梅不使用自己的 Instagram 帳號登入。Facebook 粉專、限時動態與部分貼文會用到付費的抓取服務，預算每天平均分給這三項；預算不夠時，這些來源的檢查間隔會拉長，「目標」欄顯示的就是目前預算負擔得起的間隔。「實際」間隔要累積兩次以上成功紀錄才會出現。沒有新內容也算檢查成功；找不到帳號、帳號設為私人或受限時，會標成「帳號無法取得」。</p></details>
-  <p id="source-count" class="status-count"></p><p id="status-message" class="status-message" role="status"></p>
-  <div class="status-sort-mobile"><label for="source-sort">排序</label><select id="source-sort">{sort_options}</select><button type="button" class="status-sort-direction" id="source-sort-direction">↑ 升冪</button></div>
-  <div class="status-src-table"><div class="status-src-head">{sort_headers}</div><div id="source-rows"></div></div>
 </section>{STYLE}{SCRIPT}
 """
     OUT_PAGE.write_text(page_shell("資料來源狀態｜竹梅活動觀測站", "竹梅各公開來源最後與下次爬取時間、實際頻率和 API 使用量。", content, canonical="https://chumei.observe.tw/status/"), encoding="utf-8")

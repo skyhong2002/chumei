@@ -4,7 +4,7 @@ from datetime import datetime
 import html
 import json
 import re
-from urllib.parse import urlencode, urlparse
+from urllib.parse import quote, urlencode, urlparse
 
 from chumei_lib import TZ_TAIPEI
 from event_time import event_datetime, event_has_not_ended
@@ -64,9 +64,9 @@ def event_quality_issues(event):
             add("venue", "missing_venue", "場地尚未確認，請先查看原公告")
         geo = event.get("geo") or {}
         if not geo:
-            add("geo", "missing_geo", "沒有可用定位；有場地者需核對地址或補入場館表")
+            add("geo", "missing_geo", "還沒有地圖位置，需要場地的地址")
         elif geo.get("approximate"):
-            add("geo", "approximate_geo", "地圖僅為約略位置，不能作為實際會場")
+            add("geo", "approximate_geo", "地圖只標出校區的大概位置，需要實際會場")
     if (event.get("registration_required") is True or event.get("reg") == "required") and not public_url(event.get("registration_url")):
         add("registration_url", "missing_registration_url", "需報名但沒有可用報名連結，請查看原公告或洽主辦")
     extraction = event.get("extraction") or {}
@@ -108,13 +108,14 @@ def build_quality_report(events, generated_at, now=None):
         priority = ("undated" if start is None else "historical_review" if not event_has_not_ended(event, now)
                     else "next_7_days" if (start - now).total_seconds() <= 7 * 86400 else "later")
         rows.append({"id": event["id"], "title": event.get("title") or "未命名活動",
-                     "start_at": event.get("start_at"), "priority": priority,
+                     "start_at": event.get("start_at"), "ongoing": bool(start and start < now and priority != "historical_review"), "priority": priority,
                      "event_url": f'/event/{event["id"]}/' if start else None,
                      "source_url": public_url((event.get("source") or {}).get("url")),
                      "source_timezone": event.get("source_timezone"),
                      "unverified_times": (event.get("extraction") or {}).get("unverified_times"),
                      "issues": issues, "report_url": report_url(event, issues)})
     rows.sort(key=lambda r: ({"next_7_days": 0, "undated": 1, "later": 2, "historical_review": 3}[r["priority"]],
+                             r["ongoing"],  # 還沒開始的先核對，才來得及幫到要去的人
                              event_datetime(r["start_at"]) or now, r["id"]))
     physical = [e for e in active if e.get("campus") != "online"]
     required = [e for e in active if e.get("registration_required") is True or e.get("reg") == "required"]
@@ -127,27 +128,44 @@ def build_quality_report(events, generated_at, now=None):
             }, "items": rows}
 
 
+def correction_mail(row):
+    """不需要 GitHub 帳號的更正方式；收件地址與「關於竹梅」頁相同。"""
+    body = (f'活動：{row["title"]}\nhttps://chumei.observe.tw{row["event_url"] or "/quality/"}\n\n'
+            '正確的場地、時間或報名連結：\n\n公開公告的網址：\n')
+    return "mailto:sky.cs14@nycu.edu.tw?" + urlencode({"subject": f'竹梅資料更正：{row["title"]}', "body": body}, quote_via=quote)
+
+
 def render_quality_page(report, page_shell):
     esc = lambda value: html.escape(str(value or ""), quote=True)
     labels = {"venue": "場地", "exact_location": "精確定位", "registration_link": "需報名活動的連結"}
-    metrics = "；".join(f'{labels[k]} {v["available"]} / {v["total"]}' for k, v in report["coverage"].items())
+    metrics = "".join(f'<div><dt>{labels[k]}</dt><dd>{v["available"]}<small> / {v["total"]}</small></dd></div>' for k, v in report["coverage"].items())
+
+    def when(value):
+        moment = event_datetime(value)
+        if not moment:
+            return esc(value) if value else "日期或時區待確認，暫不加入行事曆"
+        moment = moment.astimezone(TZ_TAIPEI)
+        clock = "" if (moment.hour, moment.minute) == (0, 0) else f" {moment:%H:%M}"
+        return f'<time datetime="{esc(value)}">{moment.year}/{moment.month}/{moment.day}（{"一二三四五六日"[moment.weekday()]}）{clock}</time>'
+
     rows = []
     for row in report["items"]:
-        issues = "".join('<li>' + esc(i["message"]) + ' — ' + esc(i["reason"]) +
-                         (f'（{esc(i.get("note"))}）' if i.get("note") else '') +
-                         (f' <a href="{esc(i["evidence_url"])}" rel="noopener">核對證據</a>' if i.get("evidence_url") else '') + '</li>' for i in row["issues"])
+        issues = "".join(f'<li><strong>{esc(i["message"])}</strong><span>{esc("來源尚未核對，還沒有人比對過原公告" if i["reason"].startswith("來源尚未核對") else i["reason"])}'
+                         + (f'（{esc(i.get("note"))}）' if i.get("note") else '')
+                         + (f' <a href="{esc(i["evidence_url"])}" rel="noopener">核對證據</a>' if i.get("evidence_url") else '') + '</span></li>' for i in row["issues"])
         title = esc(row["title"])
         if row["event_url"]:
             title = f'<a href="{esc(row["event_url"])}">{title}</a>'
-        links = f'<a href="{esc(row["source_url"])}" rel="noopener">查看原公告</a> · ' if row["source_url"] else '尚無來源連結 · '
-        rows.append(f'<li id="{esc(row["id"])}"><h2>{title}</h2><p>{esc(row["start_at"] or "日期／時區待確認（未加入活動行事曆）")}</p><ul>{issues}</ul><p>{links}<a href="{esc(row["report_url"])}" rel="noopener">回報更正（GitHub）</a></p></li>')
-    content = f'''<section class="quality-page"><h1>活動資料待確認清單</h1>
-<p>快照：{esc(report["generated_at"])}。優先列出進行中與七日內活動，其次是日期待確認與較晚的活動，最後保留歷史活動的未知分類。缺值不代表原公告未提供；「已核對」結論必須有公開證據。線上活動不計實體場地與定位，約略座標不計精確定位。</p>
-<p>{esc(metrics)}。分母為尚未結束活動；連結可用率只檢查是否有 HTTP(S) 網址，未聲稱外站報名仍開放。</p>
-<p>共 {report["counts"]["queued_events"]} 場待核對。<a href="/api/data-quality.json">下載資料品質 JSON</a> · <a href="/status/">資料來源狀態</a> · <a href="/submit/">提供新的活動公告</a></p>
-<p>回報更正時請附正確資訊與公開證據；維護者核對後修正資料，下次建站即更新清單。未確認地點、費用或時間不會自動補猜。</p>
-<ol>{''.join(rows) or '<li>目前沒有待確認活動。</li>'}</ol></section>
-<style>.quality-page{{max-width:900px;margin:auto}}.quality-page a{{text-decoration:underline;text-underline-offset:.18em}}.quality-page>ol>li{{margin:2rem 0;border-top:1px solid #ddd;padding-top:1rem}}.quality-page h2{{font-size:1.15rem}}.quality-page li{{overflow-wrap:anywhere}}.quality-page a:focus-visible{{outline:3px solid currentColor;outline-offset:3px}}</style>'''
+        links = f'<a class="btn" href="{esc(row["source_url"])}" rel="noopener">查看原公告</a>' if row["source_url"] else '<span class="src-desc">尚無來源連結</span>'
+        rows.append(f'<li id="{esc(row["id"])}"><p class="quality-when">{when(row["start_at"])}{" 起，進行中" if row["ongoing"] else ""}</p><h2>{title}</h2><ul>{issues}</ul>'
+                    f'<div class="quality-actions">{links}<a class="btn" href="{esc(correction_mail(row))}">寄信提供資料</a><a class="quality-github" href="{esc(row["report_url"])}" rel="noopener">用 GitHub 回報</a></div></li>')
+    content = f'''<section class="quality-page"><section class="hero"><h1>活動資料待確認清單</h1>
+<p>這些活動還缺場地、地圖位置或報名連結。知道答案的話，歡迎附上公開公告幫忙補上；竹梅不會自己猜。</p></section>
+<dl class="quality-metrics" aria-label="尚未結束的活動中，資料齊全的場數">{metrics}</dl>
+<details class="quality-notes"><summary>這份清單怎麼來的？</summary><p>整理時間：{when(report["generated_at"])}。先列進行中與七日內的活動，其次是日期待確認與較晚的活動，最後是歷史活動。上方數字以尚未結束的活動計算；線上活動不計實體場地與定位，約略座標不算精確定位，報名連結只檢查有沒有網址，不代表報名仍開放。缺資料不代表原公告沒有寫。維護者核對後會在下次更新時修正。</p>
+<p><a href="/api/data-quality.json">下載資料品質 JSON</a> · <a href="/status/">資料來源狀態</a> · <a href="/submit/">提供新的活動公告</a></p></details>
+<h2 class="quality-count">共 {report["counts"]["queued_events"]} 場待核對</h2>
+<ol>{''.join(rows) or '<li>目前沒有待確認活動。</li>'}</ol></section>'''
     return page_shell("活動資料待確認清單｜竹梅活動觀測站", "核對近期活動的場地、定位、報名連結、分類與日期。", content, canonical="https://chumei.observe.tw/quality/")
 
 

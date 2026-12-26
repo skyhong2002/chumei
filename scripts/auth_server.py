@@ -774,6 +774,14 @@ class AuthStore:
             )
             return "ok"
 
+    def withdraw_public_profile(self, user_id: str) -> bool:
+        """把個人頁改為不公開；回傳是否真的由公開變成不公開。"""
+        with self._connection() as conn:
+            return conn.execute(
+                "UPDATE users SET profile_public = 0, updated_at = ? WHERE id = ? AND profile_public <> 0",
+                (_now(), user_id),
+            ).rowcount > 0
+
     def user_by_handle(self, handle: str) -> dict | None:
         if not handle:
             return None
@@ -1427,8 +1435,22 @@ class NTHUOAuthClient:
 
 
 def _error_page(title: str, message: str, status_code: int = 400) -> HTMLResponse:
-    body = _account_html(None, False, False, title=title, message=message)
-    return HTMLResponse(body, status_code=status_code)
+    """說明發生什麼事並給下一步：找不到的頁面回到瀏覽，登入與帳號問題回帳號頁重試。
+    登入服務是否可用由帳號頁自己判斷，錯誤頁不猜。"""
+    retry = "重新登入" if "登入" in title else "回到帳號設定"
+    actions = ('<a class="btn btn-primary" href="/events/">瀏覽活動</a><a class="btn" href="/">回到首頁</a>' if status_code == 404
+               else f'<a class="btn btn-primary" href="/account/">{retry}</a><a class="btn" href="/events/">先逛活動</a>')
+    content = f"""
+<section class="account-page">
+  <div class="hero"><h1>{html.escape(title)}</h1></div>
+  <section class="account-card message-card">
+    <p role="alert">{html.escape(message)}</p>
+    <div class="actions">{actions}</div>
+  </section>
+</section>
+"""
+    return HTMLResponse(page_shell(f"{title}｜竹梅活動觀測站", message, content,
+                                   canonical="https://chumei.observe.tw/account/"), status_code=status_code)
 
 
 SUBMIT_NOTICES = {
@@ -1645,16 +1667,22 @@ def _account_columns(sections: list[str]) -> str:
     """Signed-in account page: profile and sign-in on the left, the rest on the right, delete last."""
     if len(sections) < 4:
         return "".join(sections)
-    left, right, last = sections[:2], sections[2:-1], sections[-1]
+    # 「我會去」行事曆跟個人資料同欄，兩欄高度接近
+    calendar = [part for part in sections[2:-1] if "<h2 id=\"going\">" in part]
+    left, right, last = sections[:2] + calendar, [part for part in sections[2:-1] if part not in calendar], sections[-1]
     return (f'<div class="account-col">{"".join(left)}</div>'
             f'<div class="account-col">{"".join(right)}</div>{last}')
 
 
 def _submissions_html(items: list[dict], notice: str | None, user_id: str | None, nycu_ok: bool, google_ok: bool, *, nthu_ok: bool = False) -> str:
-    alert = ""
+    alert, field_error, invalid = "", "", ""
     if notice in SUBMIT_NOTICES:
         text, is_error = SUBMIT_NOTICES[notice]
-        alert = f'<p class="submit-notice{" is-error" if is_error else ""}" role="status">{html.escape(text)}</p>'
+        if notice in ("invalid", "self") and user_id:  # 連結本身的問題寫在欄位下面
+            field_error = f'<p class="field-error" id="submit-url-error" role="alert">{html.escape(text)}</p>'
+            invalid = ' aria-invalid="true"'
+        else:
+            alert = f'<p class="submit-notice{" is-error" if is_error else " is-ok" if notice == "ok" else ""}" role="status">{html.escape(text)}</p>'
     rows = [
         _submission_item_html(it, bool(user_id) and it.get("user_id") == user_id)
         for it in items
@@ -1666,9 +1694,10 @@ def _submissions_html(items: list[dict], notice: str | None, user_id: str | None
     )
     if user_id:
         form = f"""
-        <form method="post" action="/auth/submissions" class="submit-form">
+        <form method="post" action="/auth/submissions" class="submit-form" data-keep="submit">
           <label class="submit-label" for="submit-url">連結</label>
-          <input id="submit-url" class="submit-input" type="url" name="url" required inputmode="url" placeholder="貼上貼文或帳號主頁網址" aria-describedby="submit-url-hint" autocomplete="off">
+          <input id="submit-url" class="submit-input" type="url" name="url" required inputmode="url" placeholder="貼上貼文或帳號主頁網址" aria-describedby="{'submit-url-error ' if invalid else ''}submit-url-hint" autocomplete="off"{invalid}>
+          {field_error}
           <p class="submit-hint" id="submit-url-hint">例如 https://www.instagram.com/p/… 或公告頁網址</p>
           <label class="submit-label" for="submit-note">備註（選填，只有你和站長看得到）</label>
           <input id="submit-note" class="submit-input" type="text" name="note" maxlength="{MAX_NOTE_LENGTH}" placeholder="例如：主辦是清大天文社、活動在 9/20">
@@ -1677,11 +1706,11 @@ def _submissions_html(items: list[dict], notice: str | None, user_id: str | None
     elif nycu_ok or google_ok or nthu_ok:
         btns = []
         if nycu_ok:
-            btns.append('<a class="btn account-action login-option" href="/auth/nycu/start?return_to=/submit/">用陽明交大帳號登入</a>')
+            btns.append('<a class="btn account-action login-option" href="/auth/nycu/start?return_to=/submit/">使用陽明交大帳號登入</a>')
         if nthu_ok:
-            btns.append('<a class="btn account-action login-option" href="/auth/nthu/start?return_to=/submit/">用清大帳號登入</a>')
+            btns.append('<a class="btn account-action login-option" href="/auth/nthu/start?return_to=/submit/">使用清大 NTHU 帳號登入</a>')
         if google_ok:
-            btns.append('<a class="btn account-action login-option" href="/auth/google/start?return_to=/submit/">用 Google 帳號登入</a>')
+            btns.append('<a class="btn account-action login-option" href="/auth/google/start?return_to=/submit/">使用 Google 帳號登入</a>')
         form = '<p class="login-lead">登入後回報連結</p><div class="login-options">' + "".join(btns) + "</div>"
     else:
         form = ""
@@ -1768,7 +1797,7 @@ def _saved_feeds_html(feeds: list[dict], configured: bool) -> str:
             <a class="account-bind" href="/subscribe/?edit={feed_id}#custom">編輯 →</a></div>
           <div class="account-cal-row saved-feed-links">
             <input readonly value="{ics_url}" aria-label="{name} 行事曆網址" onclick="this.select()">
-            <a class="btn" href="{webcal}">Apple 日曆</a>
+            <a class="btn" href="{webcal}">Apple 行事曆</a>
             <a class="btn" href="https://calendar.google.com/calendar/render?cid={quote(webcal, safe='')}" target="_blank" rel="noopener">Google 日曆</a>
             <button class="btn saved-feed-copy" type="button" data-copy="{rss_url}">複製 RSS</button>
           </div>
@@ -1926,17 +1955,17 @@ def _login_card_html(nycu_ok: bool, google_ok: bool, return_to: str = "/account/
         google_btn = (f'<a class="btn account-action login-option" href="/auth/google/start?return_to={encoded_return}">使用 Google 帳號登入</a>'
                       if google_ok else "")
         return f"""<section class="account-card">
-        <p class="eyebrow">我的竹梅</p>
-        <h2>登入竹梅</h2>
-        <p>陽明交大成員請走學校單一入口；清大成員可透過 NTHUMods 用學校帳號登入；校友與其他人可用 Google 帳號。竹梅不會取得或儲存你的密碼。</p>
+        <h2>選擇登入方式</h2>
+        <p>兩校師生用學校帳號，校友與其他人用 Google。竹梅不會取得或儲存你的密碼。</p>
         <div class="login-options">{nycu_btn}{nthu_btn}{google_btn}</div>
-        <p class="privacy-note"><a href="/account/privacy">隱私與資料保留說明</a>。登入取得帳號識別、Email 與登入服務提供的名稱或頭像，用來記住你的追蹤、參加標記與<a href="/submit/">回報的連結</a>。新帳號的個人頁預設不公開；只有你在帳號設定勾選公開並儲存後，其他人才可看到名稱、頭像、追蹤單位與即將參加的活動。追蹤與參加總人數仍會匿名計入。</p>
+        <details class="privacy-note"><summary>登入後會存什麼？個人頁預設不公開</summary>
+        <p>登入取得帳號識別、Email 與登入服務提供的名稱或頭像，用來記住你的追蹤、參加標記與<a href="/submit/">回報的連結</a>。清大帳號透過 NTHUMods 驗證。新帳號的個人頁預設不公開；只有你在帳號設定勾選公開並儲存後，其他人才可看到名稱、頭像、追蹤單位與即將參加的活動。追蹤與參加總人數仍會匿名計入。<a href="/account/privacy">隱私與資料保留說明</a></p></details>
         </section>"""
     return """<section class="account-card">
         <p class="eyebrow">我的竹梅</p>
-        <h2>登入功能設定中</h2>
-        <p>登入服務暫時無法使用，請稍後再試。你仍可瀏覽活動與使用公開訂閱。</p>
-        <span class="btn btn-primary account-action disabled" aria-disabled="true">登入竹梅</span>
+        <h2>登入暫時無法使用</h2>
+        <p>請稍後再試。瀏覽活動與公開訂閱不需要登入，現在就能使用。</p>
+        <div class="actions"><a class="btn" href="/events/">瀏覽活動</a><a class="btn" href="/subscribe/">公開訂閱</a></div>
         </section>"""
 
 
@@ -1956,6 +1985,7 @@ def _account_html(
     deletion_token: str = "",
     return_to: str = "/account/",
     message_ok: bool = False,
+    field_errors: dict[str, str] | None = None,
 ) -> str:
     """帳號設定 /account/：個人檔案、登入方式、行事曆、回報、登出。未登入＝登入頁。"""
     sections = []
@@ -1963,17 +1993,27 @@ def _account_html(
         handle = html.escape(user.get("handle") or "")
         name = html.escape(user.get("display_name") or "竹梅使用者")
         public = bool(user.get("profile_public", 0))
+        errors = field_errors or {}
+
+        def field_error(field: str) -> tuple[str, str]:
+            if field not in errors:
+                return "", ""
+            return (f' aria-invalid="true" aria-describedby="{field}-error"',
+                    f'<span class="field-error" id="{field}-error" role="alert">{html.escape(errors[field])}</span>')
+
+        name_attrs, name_error = field_error("display_name")
+        handle_attrs, handle_error = field_error("handle")
         # ---- 個人檔案
         sections.append(f"""<section class="account-card account-section">
-        <h2>個人檔案</h2>
+        <h2 id="profile">個人檔案</h2>
         <p class="account-hint" role="status">目前個人頁：<strong>{'公開，任何人都能查看' if public else '不公開，只有你能查看'}</strong>。你可以隨時在下方調整並儲存。</p>
         <div class="profile-row">{_avatar_html(user)}<div><strong>{name}</strong><span class="profile-handle">@{handle}</span></div>
           <a class="account-bind" href="/@{handle}">查看個人頁 →</a></div>
-        <form method="post" action="/auth/profile" class="account-profile-form">
-          <label><span>顯示名稱</span><input name="display_name" maxlength="80" required value="{name}"></label>
+        <form method="post" action="/auth/profile" class="account-profile-form" data-keep="profile" novalidate>
+          <label><span>顯示名稱</span><input name="display_name" maxlength="80" required value="{name}"{name_attrs}>{name_error}</label>
           <label><span>帳號代號</span><span class="account-handle-input"><span class="at">@</span>
             <input name="handle" maxlength="20" pattern="[a-z0-9_]{{3,20}}" required autocapitalize="off" autocorrect="off"
-            spellcheck="false" value="{handle}"></span></label>
+            spellcheck="false" value="{handle}"{handle_attrs}></span>{handle_error}</label>
           <p class="account-hint">代號限小寫英數與底線，3–20 字，全站唯一；個人頁網址是 chumei.observe.tw/@代號。</p>
           <label class="account-check"><input type="checkbox" name="public" value="1"{' checked' if public else ''}>
             <span>我同意公開個人頁<small>任何人都能看到你的名稱、代號、頭像、追蹤單位與即將參加的活動，包括之後新增的追蹤與參加標記；Email 不會公開。取消勾選並儲存後，個人頁與頭像只有你自己看得到。追蹤與參加總人數仍會匿名計入。</small></span></label>
@@ -2000,10 +2040,10 @@ def _account_html(
         rows = []
         nycu = by_provider.get("nycu")
         if nycu:
-            rows.append(f'<div><dt>學校帳號</dt><dd>{html.escape(nycu.get("subject") or "")}'
+            rows.append(f'<div><dt>陽明交大帳號</dt><dd>{html.escape(nycu.get("subject") or "")}'
                         f'{unlink_form("nycu")}</dd></div>')
         elif nycu_ok:
-            rows.append('<div><dt>學校帳號</dt><dd><a class="account-bind" '
+            rows.append('<div><dt>陽明交大帳號</dt><dd><a class="account-bind" '
                         'href="/auth/nycu/start?link=1">綁定陽明交大帳號 →</a></dd></div>')
         nthu = by_provider.get("nthu")
         if nthu:
@@ -2033,7 +2073,7 @@ def _account_html(
             status_line = "以陽明交大帳號登入"
         bind_hint = ('<p class="account-hint">綁定另一種登入方式後，用哪個帳號登入都會回到同一份追蹤與回報。若另一個帳號已有資料，會合併進目前帳號並沿用目前的公開設定；目前設為公開時，合併的追蹤與即將參加活動也會公開。</p>')
         sections.append(f"""<section class="account-card account-section">
-        <h2>登入方式</h2>
+        <h2 id="login">登入方式</h2>
         <div class="account-status"><span class="account-dot"></span>{status_line}</div>
         <dl>{''.join(rows)}</dl>
         {bind_hint}
@@ -2042,7 +2082,7 @@ def _account_html(
         # ---- 自訂活動訂閱
         feeds = saved_feeds or []
         sections.append(f"""<section class="account-card account-section">
-        <h2>我的活動訂閱{f'<span class="account-count">{len(feeds)}</span>' if feeds else ''}</h2>
+        <h2 id="feeds">我的活動訂閱{f'<span class="account-count">{len(feeds)}</span>' if feeds else ''}</h2>
         <p class="account-hint">每組訂閱都能同時提供行事曆與 RSS；修改條件後原網址會自動更新。網址等同存取權，請不要公開貼出。</p>
         {_saved_feeds_html(feeds, saved_feeds_configured)}
         </section>""")
@@ -2054,7 +2094,7 @@ def _account_html(
             cal_url = f"https://chumei.observe.tw/auth/calendar/{html.escape(calendar_token)}.ics"
             webcal = cal_url.replace("https://", "webcal://", 1)
             sections.append(f"""<section class="account-card account-section">
-        <h2>我會去的活動行事曆</h2>
+        <h2 id="going">我會去的活動行事曆</h2>
         <p class="account-hint">把這個私密連結加到 Google／Apple 行事曆，加入「我會去」的活動會自動出現、移除也會消失（行事曆每幾小時同步一次）。</p>
         <div class="account-calendar-actions" aria-label="加入行事曆">
           <a class="btn btn-primary account-action" href="{webcal}">訂閱到 Apple 行事曆</a>
@@ -2084,20 +2124,20 @@ def _account_html(
         else:
             sub_body = '<p class="account-empty">還沒有回報過連結。看到竹梅漏掉的活動，貼個連結就能幫大家補上。</p>'
         sections.append(f"""<section class="account-card account-section">
-        <h2>我的回報</h2>
+        <h2 id="reports">我的回報</h2>
         {sub_body}
         <p class="account-links"><a href="/submit/">回報新連結 →</a></p>
         </section>""")
 
-        sections.append(f"""<section class="account-card account-section">
-        <h2>刪除帳號</h2>
+        sections.append(f"""<section class="account-card account-section account-danger" id="delete">
+        <details><summary><h2>刪除帳號</h2><span>永久移除帳號與所有個人資料</span></summary>
         <p>刪除後無法復原。你的登入方式、追蹤的單位、「我會去」、私人行事曆與自訂訂閱、回報紀錄、推播通知，以及你在「系統狀態」和「貢獻」頁做過的設定都會一併刪除。竹梅已公開收錄的活動不受影響。</p>
         <p>舊訂閱網址立即失效；再次登入會建立新帳號。本瀏覽器的網站儲存資料也會清除。<a href="/account/privacy">隱私與資料保留說明</a></p>
         <form method="post" action="/auth/account/delete" class="account-profile-form">
           <input type="hidden" name="deletion_token" value="{html.escape(deletion_token)}">
           <label><span>確認刪除：請輸入「刪除我的帳號」</span><input name="confirmation" required autocomplete="off" pattern="刪除我的帳號"></label>
           <button class="btn btn-danger account-action" type="submit">永久刪除我的帳號</button>
-        </form>
+        </form></details>
         </section>""")
     else:
         sections.append(_login_card_html(nycu_ok, google_ok, return_to, nthu_ok=nthu_ok))
@@ -2111,6 +2151,9 @@ def _account_html(
     else:
         lede = "<p>登入後可以追蹤單位、加入「我會去」的活動、回報連結，並擁有自己的個人頁。</p>"
     page_title = title if user or title != "帳號設定" else "登入"
+    jump = ('<nav class="account-jump" aria-label="帳號設定段落"><a href="#profile">個人檔案</a><a href="#login">登入方式</a>'
+            '<a href="#feeds">訂閱</a><a href="#going">我會去</a><a href="#reports">回報</a><a href="#delete">刪除帳號</a></nav>'
+            if user else "")
     logout_form = ('<form method="post" action="/auth/logout" class="account-logout account-logout-top">'
                    '<button class="btn account-action" type="submit">登出</button></form>'
                    if user else "")
@@ -2123,6 +2166,7 @@ def _account_html(
     </div>
     {logout_form}
   </div>
+  {jump}
   {alert}
   <div class="account-sections{' is-signed-in' if user else ''}">{_account_columns(sections) if user else "".join(sections)}</div>
 </section>
@@ -2218,10 +2262,10 @@ def _contribution_crawl_intro(estimate: dict | None = None) -> str:
     return (
         '<p class="contrib-crawl-hook">目前每個 FB / IG 來源平均每 '
         f'<strong>{days} 天</strong>取得一次。{question}</p>'
-        '<p class="contrib-crawl-basis">依最新排程與已驗證額度即時估算，包含 FB 貼文、IG 貼文與限時動態；'
+        '<details class="contrib-crawl-basis"><summary>這個數字怎麼算的？</summary><p>依最新排程與已驗證額度即時估算，包含 FB 貼文、IG 貼文與限時動態；'
         f'已納入 {int(snapshot.get("usableApifyAccounts") or 0)} 個可用 Apify 帳號，IG 貼文與限時動態每輪各最多處理 {int(snapshot.get("instagramBatchSize") or 0)} 個來源。'
         f'估算時間：{_contribution_time(snapshot.get("generatedAt"))}。實際更新仍依排程與冷卻限制執行。'
-        '<a href="/status/">查看來源更新頻率 →</a></p>'
+        '<a href="/status/">查看來源更新頻率 →</a></p></details>'
     )
 
 
@@ -2330,13 +2374,7 @@ def _contribute_html(
 <section class="contribute-page">
   <div id="contribution-feedback" class="contrib-feedback" role="status" tabindex="-1" hidden></div>
   <a id="contribution-refresh-link" href="/contribute/" hidden>重新整理帳號清單 →</a>
-  <section class="hero contrib-hero"><p class="eyebrow">一起補齊校園消息</p><h1>貢獻</h1><div id="contribution-crawl-summary" aria-live="polite">{_contribution_crawl_intro()}</div><p>想幫忙增加活動來源的更新機會？你可以提供自己的 Apify 資料擷取服務額度，協助整理 Instagram、限時動態與 Facebook 公開資訊。貢獻是自願的，不影響瀏覽、登入或訂閱。</p></section>
-  <section class="contrib-totals" aria-label="社群貢獻總覽">
-    <article><span>本期可用／有效貢獻</span><strong>{int(totals["accounts"])} / {int(totals["registeredAccounts"])}</strong></article>
-    <article><span>貢獻者</span><strong>{int(totals["contributors"])}</strong></article>
-    <article><span>每輪加速槽位</span><strong>+{int(totals["extraSlots"])}</strong></article>
-    <article><span>本期剩餘額度</span><strong>US${float(totals["remainingUsd"]):.2f}</strong></article>
-  </section>
+  <section class="hero contrib-hero"><p class="eyebrow">一起補齊校園消息</p><h1>貢獻</h1><div id="contribution-crawl-summary" aria-live="polite">{_contribution_crawl_intro()}</div><p>想幫忙增加活動來源的更新機會？竹梅用 Apify 這個資料擷取服務讀取 Instagram、限時動態與 Facebook 的公開貼文。把你用不到的免費額度借給竹梅，社團的新消息就能更早出現。完全自願，不影響瀏覽、登入或訂閱。</p></section>
   <section class="contrib-explain">
     <article><strong>1</strong><h2>登入後提交</h2><p>登入竹梅後，貼上 Apify 的授權憑證（API token）；這是讓竹梅使用該帳號服務的憑證，不是你的密碼。送出時會檢查可用額度。</p></article>
     <article><strong>2</strong><h2>確認額度與用途</h2><p>竹梅會加密保存憑證，並用你的 Apify 額度讀取公開貼文。你可以隨時按「停止貢獻」移除憑證；請在 Apify 確認自己的額度與使用上限。</p></article>
@@ -2347,6 +2385,12 @@ def _contribute_html(
     <a class="btn btn-primary contrib-portal-link" href="https://console.apify.com/account#/integrations" target="_blank" rel="noopener noreferrer">前往 Apify 取得授權憑證 ↗</a>
   </section>
   {action}
+  <section class="contrib-totals" aria-label="社群貢獻總覽">
+    <article><span>可用帳號／全部貢獻</span><strong>{int(totals["accounts"])} / {int(totals["registeredAccounts"])}</strong></article>
+    <article><span>貢獻者</span><strong>{int(totals["contributors"])}</strong></article>
+    <article><span>每輪多檢查的來源</span><strong>+{int(totals["extraSlots"])}</strong></article>
+    <article><span>本期剩餘額度</span><strong>US${float(totals["remainingUsd"]):.2f}</strong></article>
+  </section>
   <section class="contrib-grid">
     <section class="contrib-panel"><div class="contrib-heading"><div><p class="eyebrow">謝謝大家</p><h2>貢獻排行榜</h2></div></div><div class="contrib-table-wrap"><table><thead><tr><th>#</th><th>貢獻者</th><th>貢獻／本期可用</th><th>每日優先點數</th><th>本期剩餘</th></tr></thead><tbody>{scoreboard_body}</tbody></table></div></section>
     <section class="contrib-panel"><div class="contrib-heading"><div><p class="eyebrow">社群提供的額度</p><h2>已註冊帳號</h2></div><a href="/status/">查看來源更新狀態 →</a></div><div class="contrib-account-list">{accounts_body}</div></section>
@@ -2577,10 +2621,15 @@ def create_app(
                 "message": (LINK_MESSAGES.get(request.query_params.get("link") or "")
                             or PROFILE_MESSAGES.get(request.query_params.get("profile") or "")
                             or PROFILE_MESSAGES.get(request.query_params.get("feeds") or "")),
+                "field_errors": {field: PROFILE_MESSAGES[code] for code, field in
+                                 (("handle_taken", "handle"), ("bad_handle", "handle"), ("bad_name", "display_name"))
+                                 if request.query_params.get("profile") == code},
                 "message_ok": (request.query_params.get("link") in OK_CODES
                                or request.query_params.get("profile") in OK_CODES
                                or request.query_params.get("feeds") in OK_CODES),
             }
+            if kwargs["message"] and request.query_params.get("hidden") and not user.get("profile_public"):
+                kwargs["message"] += "個人頁已經先改為不公開。"
         else:
             kwargs["return_to"] = _safe_return_to(request.query_params.get("return_to"))
         return HTMLResponse(
@@ -2672,7 +2721,7 @@ def create_app(
         if not spec:
             return _error_page("不支援的登入方式", "沒有這個登入提供者。", 404)
         if not spec["configured"]:
-            return _error_page("登入功能設定中", spec["unconfigured_msg"], 503)
+            return _error_page("登入暫時無法使用", spec["unconfigured_msg"], 503)
         link_user_id = None
         if request.query_params.get("link"):
             link_user = store.session_user(request.cookies.get(SESSION_COOKIE))
@@ -3075,9 +3124,11 @@ def create_app(
             <section class="account-card"><h2>我們儲存什麼</h2>
             <p>登入服務提供的識別碼、Email、名稱與頭像網址，以及你的追蹤、參加標記、活動訂閱、回報、來源優先權重與登入工作階段。竹梅不會取得你的學校或 Google 密碼。Apify 貢獻 token 加密儲存，僅用於活動來源抓取。</p>
             <h2>公開與私密</h2><p>新帳號預設不公開，可在帳號設定自行選擇。公開個人頁會顯示名稱、代號、頭像、追蹤與即將參加活動；Email 不公開。總人數匿名計算。連結回報的網址與處理結果公開，備註僅本人可見。私人行事曆與自訂訂閱網址等同存取權，可隨時換新使舊網址失效。</p>
-            <h2>刪除與保留</h2><p>在<a href="/account/">帳號設定</a>輸入確認文字即可永久刪除帳號。線上資料庫會移除登入識別、所有工作階段、追蹤、參加標記、訂閱與私密網址、回報紀錄及備註、來源權重分配、Apify 加密憑證；綁定帳號的推播訂閱也會移除。已收錄的公共活動、公開來源及不含帳號識別的統計仍保留。</p>
-            <p>刪除不會撤銷 Google、學校、Apify 等外部服務本身的帳號或授權；你可到提供者設定撤銷授權或 token。已在執行的外部抓取或推播工作可能完成。已下載的行事曆、他人保存的公開內容與其他裝置的本機偏好無法遠端收回；請自行移除。</p>
-            <p>線上帳號資料保留至你刪除為止；過期工作階段會清理。備份與伺服器存取紀錄不會因刪除立即逐筆抹除，依管理者的實際保留設定輪替；目前不承諾固定清除天數。為防止舊備份還原已刪除帳號，系統保留隨機帳號識別碼與刪除時間的最小刪除紀錄，不保留 Email 或憑證。若需處理備份中的資料，請透過網站的原始碼專案聯絡維護者。還原備份前須重新套用其後的刪除要求。</p>
+            <h2>刪除與保留</h2><p>在<a href="/account/#delete">帳號設定</a>輸入確認文字即可永久刪除帳號。</p>
+            <h3>會刪除</h3><ul><li>登入識別與所有工作階段</li><li>追蹤與參加標記</li><li>自訂訂閱與私密網址</li><li>回報紀錄及備註</li><li>來源權重分配與 Apify 加密憑證</li><li>綁定帳號的推播訂閱</li></ul>
+            <h3>會保留</h3><ul><li>已收錄的公共活動與公開來源</li><li>不含帳號識別的統計</li><li>隨機帳號識別碼與刪除時間：為防止舊備份還原已刪除帳號的最小刪除紀錄，不含 Email 或憑證</li></ul>
+            <h3>刪除做不到的事</h3><ul><li>不會撤銷 Google、學校、Apify 等外部服務本身的帳號或授權，請到提供者設定撤銷授權或 token。</li><li>已在執行的外部抓取或推播工作可能完成。</li><li>已下載的行事曆、他人保存的公開內容與其他裝置的本機偏好無法遠端收回，請自行移除。</li></ul>
+            <h3>備份與保存期限</h3><p>線上帳號資料保留至你刪除為止；過期工作階段會清理。備份與伺服器存取紀錄不會因刪除立即逐筆抹除，依管理者的實際保留設定輪替；目前不承諾固定清除天數。還原備份前須重新套用其後的刪除要求。若需處理備份中的資料，請透過網站的原始碼專案聯絡維護者。</p>
             </section></section>""",
             canonical=config.public_base_url.rstrip("/") + "/account/privacy",
         ))
@@ -3133,11 +3184,15 @@ def create_app(
         handle = str(form.get("handle") or "").strip().lstrip("@").lower()
         public = str(form.get("public") or "") in {"1", "on", "true"}
         if not display_name:
-            return RedirectResponse("/account/?profile=bad_name", 303)
-        if not HANDLE_RE.fullmatch(handle) or handle in RESERVED_HANDLES:
-            return RedirectResponse("/account/?profile=bad_handle", 303)
-        outcome = store.update_profile(user["id"], display_name, handle, public)
-        return RedirectResponse(f"/account/?profile={outcome}", 303)
+            outcome = "bad_name"
+        elif not HANDLE_RE.fullmatch(handle) or handle in RESERVED_HANDLES:
+            outcome = "bad_handle"
+        else:
+            outcome = store.update_profile(user["id"], display_name, handle, public)
+        # 取消公開不等其他欄位通過：名稱或代號被退回時也立刻生效，不靠瀏覽器記住這次的勾選。
+        # 反過來，新的公開同意只有在整份表單都通過時才成立。
+        hidden = outcome != "ok" and not public and store.withdraw_public_profile(user["id"])
+        return RedirectResponse(f"/account/?profile={outcome}{'&hidden=1' if hidden else ''}", 303)
 
     async def calendar_feed(request: Request):
         token = str(request.path_params.get("token") or "")

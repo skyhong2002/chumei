@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
-"""Photograph every state in states.py at both sizes, one browser at a time.
+"""Photograph every state in states.py at both sizes: one browser, CM_TABS tabs (default 4).
 
-  python3 capture.py site http://127.0.0.1:8411 OUT_DIR --session-file BUILD/session.txt [--only ID-substring]
-  python3 capture.py references OUT_DIR
+  python3 capture.py http://127.0.0.1:8411 OUT_DIR --session-file BUILD/session.txt [--only ID,PREFIX*]
 
 Waits for room on the host (hostload.py) before each state. Fonts come from
-the host: every set compared in one round must be shot on the same host
-(sky-server: Noto Sans CJK; sky-mini: PingFang TC, see states.md).
+the host: every set compared in one round must be shot on the same host.
+OUT_DIR-metrics-<sizes>.json records overflow, small targets, tiny text and page errors.
 """
 import argparse
+import asyncio
 import json
 import os
 from datetime import datetime
 from pathlib import Path
 
-from playwright.sync_api import sync_playwright
+from playwright.async_api import async_playwright
 
 from hostload import wait_for_load
 
-from states import NOW, REFERENCES, SIZES, STATES
+from states import NOW, SIZES, STATES
 
 DATA_PATTERN = '**/data/*.json'
 STATUS_PATTERN = '**/api/status.json'
@@ -33,147 +33,154 @@ def emptied(body):
     return [] if isinstance(data, list) else data
 
 
-def route_data(page, mode):
-    def handle(route):
+async def route_data(page, mode):
+    async def handle(route):
         if mode == 'loading':
             return  # never answers
         if mode == 'error':
-            return route.fulfill(status=500, content_type='application/json', body='{"error":"Server error."}')
-        response = route.fetch()
-        return route.fulfill(response=response, body=json.dumps(emptied(response.text()), ensure_ascii=False))
-    page.route(DATA_PATTERN, handle)
-    page.route(STATUS_PATTERN, handle)
+            return await route.fulfill(status=500, content_type='application/json', body='{"error":"Server error."}')
+        response = await route.fetch()
+        return await route.fulfill(response=response, body=json.dumps(emptied(await response.text()), ensure_ascii=False))
+    await page.route(DATA_PATTERN, handle)
+    await page.route(STATUS_PATTERN, handle)
 
 
-def settle(page, max_height):
-    height = min(page.evaluate('document.documentElement.scrollHeight'), max_height * 2)
-    for y in range(0, height, 600):
-        page.evaluate(f'window.scrollTo(0, {y})')
-        page.wait_for_timeout(100)
-    page.evaluate('window.scrollTo(0, 0)')
+async def settle(page, max_height):
+    height = min(await page.evaluate('document.documentElement.scrollHeight'), max_height * 2)
+    for y in range(0, height, 900):
+        await page.evaluate(f'window.scrollTo(0, {y})')
+        await page.wait_for_timeout(60)
+    await page.evaluate('window.scrollTo(0, 0)')
     try:
-        page.wait_for_load_state('networkidle', timeout=8000)
+        await page.wait_for_load_state('networkidle', timeout=8000)
     except Exception:
         pass
-    page.evaluate('''() => Promise.all([...document.images].filter((img) => !img.complete).map((img) =>
+    await page.evaluate('''() => Promise.all([...document.images].filter((img) => !img.complete).map((img) =>
         new Promise((done) => { img.onload = img.onerror = done; setTimeout(done, 4000); })))''')
-    page.wait_for_timeout(500)
+    await page.wait_for_timeout(300)
 
 
-def shoot(page, file, size, state):
-    top = 0
-    if state.get('anchor'):
-        top = page.evaluate('''(selector) => {
-            const node = document.querySelector(selector);
-            const header = document.querySelector('.site-header');
-            const sticky = header && ['sticky', 'fixed'].includes(getComputedStyle(header).position) ? header.offsetHeight : 0;
-            return node ? Math.round(Math.max(0, node.getBoundingClientRect().top + window.scrollY - 24 - sticky)) : 0;
-        }''', state['anchor'])
+async def shoot(page, file, size, state):
     if state.get('viewport_only'):
-        page.evaluate(f'window.scrollTo(0, {top})')
-        page.wait_for_timeout(300)
-        return page.screenshot(path=file, timeout=120000)
-    full = page.evaluate('document.documentElement.scrollHeight')
-    height = max(size['height'], min(full - top, size['max_height']))
-    page.set_viewport_size({'width': size['width'], 'height': int(min(height, max(full - top, size['height'])))})
-    page.wait_for_timeout(800)
-    page.evaluate(f'window.scrollTo(0, {top})')
-    page.wait_for_timeout(300)
-    return page.screenshot(path=file, timeout=120000)
+        await page.evaluate('window.scrollTo(0, 0)')
+        await page.wait_for_timeout(200)
+        return await page.screenshot(path=file, timeout=120000)
+    full = await page.evaluate('document.documentElement.scrollHeight')
+    height = max(size['height'], min(full, size['max_height']))
+    await page.set_viewport_size({'width': size['width'], 'height': int(height)})
+    await page.wait_for_timeout(500)
+    await page.evaluate('window.scrollTo(0, 0)')
+    await page.wait_for_timeout(200)
+    return await page.screenshot(path=file, timeout=120000)
 
 
-def capture_site(base, out, session_token, only):
-    out.mkdir(parents=True, exist_ok=True)
-    now = datetime.fromisoformat(NOW)
-    with sync_playwright() as p:
-        browser = p.chromium.launch()
-        for size_name, size in SIZES.items():
-            for state in [st for st in STATES if not only or only in st['id']]:
-                if os.environ.get('RESUME') and (out / f"{state['id']}_{size_name}.png").exists():
-                    continue  # resume a capture the host interrupted
-                wait_for_load(30)
-                context = browser.new_context(
-                    viewport={'width': size['width'], 'height': size['height']}, device_scale_factor=size['scale'],
-                    is_mobile=size['mobile'], has_touch=size['mobile'], user_agent=IPHONE_UA if size['mobile'] else None,
-                    color_scheme='light', locale='zh-TW', timezone_id='Asia/Taipei',
-                    reduced_motion='reduce', service_workers='block')
-                if state.get('session') == 'in':
-                    context.add_cookies([{'name': 'chumei_session', 'value': session_token, 'url': base}])
-                if state.get('theme') == 'light':
-                    context.add_init_script("try{localStorage.setItem('theme','light')}catch(e){}")
-                page = context.new_page()
-                page.clock.set_fixed_time(now)
-                if state.get('data'):
-                    route_data(page, state['data'])
+def push_stub(mode):
+    """The browser push APIs headless Chromium lacks: subscribed, available or blocked."""
+    return '''(() => {
+      const mode = %r, sub = mode === 'on' ? {endpoint: 'https://push.example.com/x', toJSON() { return {endpoint: this.endpoint}; }, unsubscribe: async () => true} : null;
+      const reg = {pushManager: {getSubscription: async () => sub, subscribe: async () => sub}, showNotification: async () => {}};
+      Object.defineProperty(navigator, 'serviceWorker', {configurable: true, value: {register: async () => reg, getRegistration: async () => reg, ready: Promise.resolve(reg), addEventListener() {}}});
+      window.PushManager = window.PushManager || function () {};
+      window.Notification = function () {};
+      window.Notification.permission = {on: 'granted', off: 'default', denied: 'denied'}[mode];
+      window.Notification.requestPermission = async () => window.Notification.permission;
+    })()''' % mode
+
+
+async def capture_state(browser, base, out, tokens, size_name, state, metrics):
+    size = SIZES[size_name]
+    file = out / f"{state['id']}_{size_name}.png"
+    if os.environ.get('RESUME') and file.exists():
+        return
+    context = await browser.new_context(
+        viewport={'width': size['width'], 'height': size['height']}, device_scale_factor=size['scale'],
+        is_mobile=size['mobile'], has_touch=size['mobile'], user_agent=IPHONE_UA if size['mobile'] else None,
+        color_scheme='light', locale='zh-TW', timezone_id='Asia/Taipei', reduced_motion='reduce', service_workers='block')
+    try:
+        if state.get('session'):
+            await context.add_cookies([{'name': 'chumei_session', 'value': tokens[state['session']], 'url': base}])
+        if state.get('theme') == 'light':
+            await context.add_init_script("try{localStorage.setItem('theme','light')}catch(e){}")
+        if state.get('push'):
+            await context.add_init_script(push_stub(state['push']))
+            if state['push'] == 'on':
+                await context.route('**/push/*', lambda route: route.fulfill(json={'ok': True, 'subscribed': True, 'linked': True, 'prefs': {'mode': 'following'}, 'publicKey': 'x', 'devices': 128}))
+        page = await context.new_page()
+        errors = []
+        page.on('pageerror', lambda error: errors.append(str(error).splitlines()[0]))
+        await page.clock.set_fixed_time(datetime.fromisoformat(NOW))
+        if state.get('data'):
+            await route_data(page, state['data'])
+        loading = state.get('data') == 'loading'
+        try:
+            await page.goto(base + state['path'], wait_until='domcontentloaded' if loading else 'networkidle', timeout=60000)
+        except Exception as error:
+            print(state['id'], 'goto', str(error).splitlines()[0])
+        await page.wait_for_timeout(1500 if loading else 400)
+        if not loading:
+            for selector in state.get('click', []):
                 try:
-                    page.goto(base + state['path'], wait_until='domcontentloaded' if state.get('data') == 'loading' else 'networkidle', timeout=60000)
+                    await page.locator(selector).first.click(timeout=5000)
                 except Exception as error:
-                    print(state['id'], 'goto', str(error).splitlines()[0])
-                if state.get('data') == 'loading':
-                    page.wait_for_timeout(1500)
-                else:
-                    page.wait_for_timeout(500)
-                    for selector in state.get('click', []):
-                        try:
-                            page.locator(selector).first.click(timeout=5000)
-                        except Exception as error:
-                            print(state['id'], 'click failed', selector, str(error).splitlines()[0])
-                        page.wait_for_timeout(400)
-                    if state.get('type'):
-                        page.keyboard.type(state['type'])
-                        page.wait_for_timeout(800)
-                    if not state.get('viewport_only'):
-                        settle(page, size['max_height'])
-                file = out / f"{state['id']}_{size_name}.png"
-                shoot(page, str(file), size, state)
-                print(file, flush=True)
-                context.close()
-        browser.close()
+                    print(state['id'], size_name, 'click failed', selector, str(error).splitlines()[0])
+                await page.wait_for_timeout(300)
+            if state.get('type'):
+                await page.keyboard.type(state['type'])
+                await page.wait_for_timeout(700)
+            if not state.get('viewport_only'):
+                await settle(page, size['max_height'])
+        metrics[f"{state['id']}_{size_name}"] = {**await page.evaluate(MEASURE), 'pageErrors': errors}
+        await shoot(page, str(file), size, state)
+    finally:
+        await context.close()
 
 
-def capture_references(out):
+# Facts the reviewers cannot see in a picture; written to metrics.json, used for our own checks.
+MEASURE = '''() => {
+  const seen = (el) => { const r = el.getBoundingClientRect(), s = getComputedStyle(el); return r.width > 1 && r.height > 1 && s.visibility !== 'hidden' && s.opacity !== '0'; };
+  const small = [], tiny = {};
+  for (const el of document.querySelectorAll('a[href],button,input:not([type=hidden]),select,summary')) {
+    if (!seen(el) || (el.tagName === 'A' && getComputedStyle(el).display === 'inline')) continue;
+    const box = el.closest('label') || el, r = box.getBoundingClientRect();
+    if (r.height < 32 || r.width < 24) small.push(`${el.tagName.toLowerCase()}.${String(el.className).slice(0, 30)} ${Math.round(r.width)}x${Math.round(r.height)}`);
+  }
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) { const el = walk.currentNode.parentElement; if (!walk.currentNode.data.trim() || !el || !seen(el) || ['SCRIPT', 'STYLE'].includes(el.tagName)) continue;
+    const px = parseFloat(getComputedStyle(el).fontSize); if (px < 12) tiny[`${el.tagName.toLowerCase()}.${String(el.className).slice(0, 30)} ${px.toFixed(1)}`] = 1; }
+  return {overflowX: document.documentElement.scrollWidth - innerWidth, small: [...new Set(small)].slice(0, 12), tiny: Object.keys(tiny).slice(0, 12), h1: document.querySelectorAll('h1').length};
+}'''
+
+
+async def capture_site(base, out, tokens, only, sizes):
     out.mkdir(parents=True, exist_ok=True)
-    with sync_playwright() as p:
-        browser = p.chromium.launch()
-        for size_name, size in SIZES.items():
-            for ref in REFERENCES:
-                wait_for_load(30)
-                context = browser.new_context(
-                    viewport={'width': size['width'], 'height': size['height']}, device_scale_factor=size['scale'],
-                    is_mobile=size['mobile'], has_touch=size['mobile'], locale=ref.get('locale', 'en-US'),
-                    timezone_id='Asia/Taipei', user_agent=IPHONE_UA if size['mobile'] else
-                    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36')
-                page = context.new_page()
-                try:
-                    page.goto(ref['url'], wait_until='domcontentloaded', timeout=45000)
-                except Exception as error:
-                    print(ref['id'], 'goto', str(error).splitlines()[0])
-                page.wait_for_timeout(8000)
-                for name in ('Reject All', 'Reject all', 'Accept All', 'Accept all', 'Accept', 'Got it', '接受', '同意', '我知道了'):
-                    button = page.get_by_role('button', name=name, exact=True)
-                    if button.count():
-                        button.first.click(timeout=2000)
-                        break
-                settle(page, size['max_height'])
-                file = out / f"{ref['id']}_{size_name}.png"
-                shoot(page, str(file), size, {})
-                print(file, flush=True)
-                context.close()
-        browser.close()
+    wanted = [st for st in STATES if not only or any(part == st['id'] or (part.endswith('*') and st['id'].startswith(part[:-1])) for part in only.split(','))]
+    queue = [(size_name, state) for size_name in sizes for state in wanted]
+    metrics = {}
+    async with async_playwright() as p:
+        browser = await p.chromium.launch()  # one browser; a few tabs share it
+
+        async def worker():
+            while queue:
+                size_name, state = queue.pop(0)
+                await asyncio.to_thread(wait_for_load, 15)
+                await capture_state(browser, base, out, tokens, size_name, state, metrics)
+        await asyncio.gather(*(worker() for _ in range(int(os.environ.get('CM_TABS', '4')))))
+        await browser.close()
+    log = out.with_name(out.name + f"-metrics-{'-'.join(sizes)}.json")
+    known = json.loads(log.read_text()) if log.exists() else {}
+    log.write_text(json.dumps({**known, **metrics}, ensure_ascii=False, indent=1, sort_keys=True))
+    print(f'{len(metrics)} screenshots in {out}')
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('mode', choices=['site', 'references'])
-    parser.add_argument('args', nargs='+')
-    parser.add_argument('--session-file', type=Path)
-    parser.add_argument('--only')
+    parser.add_argument('base')
+    parser.add_argument('out', type=Path)
+    parser.add_argument('--session-file', type=Path, required=True)
+    parser.add_argument('--only', help='comma-separated state IDs; a trailing * matches a prefix')
+    parser.add_argument('--size', choices=list(SIZES), help='one size only, to split a full set over two processes')
     a = parser.parse_args()
-    if a.mode == 'site':
-        base, out = a.args
-        capture_site(base.rstrip('/'), Path(out), a.session_file.read_text().strip() if a.session_file else '', a.only)
-    else:
-        capture_references(Path(a.args[0]))
+    asyncio.run(capture_site(a.base.rstrip('/'), a.out, json.loads(a.session_file.read_text()), a.only, [a.size] if a.size else list(SIZES)))
 
 
 if __name__ == '__main__':

@@ -164,6 +164,18 @@ class StoreTest(unittest.TestCase):
         self.assertIsNone(pc.get_sub(self.SUB["endpoint"]))
         self.assertEqual(pc.get_sub(new_sub["endpoint"])["prefs"]["rules"][0]["keywords"], ["爵士"])
 
+    def test_follow_only_sync_never_widens_the_stored_range(self):
+        org = [{"id": 47, "name": "藝文中心"}]
+        pc.upsert_sub(self.SUB, prefs={"mode": "following", "orgs": org})
+        self.assertEqual(pc.upsert_sub(self.SUB, prefs={"orgs": []})["prefs"]["mode"], "following")
+        rules = [{"cats": ["演講"]}]
+        pc.upsert_sub(self.SUB, prefs={"mode": "custom", "orgs": org, "rules": rules})
+        kept = pc.upsert_sub(self.SUB, prefs={"orgs": []})["prefs"]
+        self.assertEqual((kept["mode"], kept["rules"][0]["cats"], kept["orgs"]), ("custom", ["演講"], []))
+        # An explicit choice still wins, and a device that never had a range keeps the old default.
+        self.assertEqual(pc.upsert_sub(self.SUB, prefs={"mode": "all", "orgs": []})["prefs"]["mode"], "all")
+        self.assertEqual(pc.upsert_sub(self.SUB, prefs={"orgs": []})["prefs"]["mode"], "all")
+
     def test_subscription_stats_are_anonymous_device_counts(self):
         pc.upsert_sub(self.SUB, prefs={})
         pc.upsert_sub(
@@ -263,6 +275,19 @@ class AccountBindingTest(unittest.TestCase):
         pc.upsert_sub(self.sub("b"), prefs=None, user_id=None)
         self.assertEqual(pc.get_sub(self.sub("b")["endpoint"])["user_id"], "u1")
         self.assertEqual(pc.subscription_stats()["linked"], 2)
+
+    def test_follow_sync_leaves_the_notification_range_to_the_settings_page(self):
+        org, rules = [{"id": 47, "name": "藝文中心"}], [{"cats": ["演講"]}]
+        pc.upsert_sub(self.sub("a"), prefs={"mode": "all"}, user_id="u1")
+        pc.upsert_sub(self.sub("b"), prefs={"mode": "custom", "rules": rules}, user_id="u1")
+        # Device a still remembers "all" locally and only syncs its followed units.
+        pc.upsert_sub(self.sub("a"), prefs={"mode": "all", "orgs": org}, user_id="u1", follows_only=True)
+        # A device that has just signed in does not impose its own range either.
+        pc.upsert_sub(self.sub("new"), prefs={"mode": "all", "orgs": org}, user_id="u1", follows_only=True)
+        for device in "ab":
+            self.assertEqual(pc.get_sub(self.sub(device)["endpoint"])["prefs"]["mode"], "custom")
+        kept = pc.get_sub(self.sub("a")["endpoint"])["prefs"]
+        self.assertEqual((kept["rules"][0]["cats"], kept["orgs"][0]["id"]), (["演講"], 47))
 
     def test_effective_prefs_use_account_follows(self):
         record = {"user_id": "u1", "prefs": pc.normalize_prefs({"mode": "following", "orgs": []})}

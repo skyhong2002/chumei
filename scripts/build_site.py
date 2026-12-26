@@ -848,6 +848,13 @@ def event_ics(e, now=None):
     return "\r\n".join(l for l in lines if l)
 
 
+def write_event_ics(path, e, now=None):
+    """單場活動的 .ics（活動頁「加入行事曆」用）；時間讀不出來就不產生。"""
+    body = event_ics(e, now)
+    if body:
+        path.write_text(ics_calendar(body, e["title"], url=f"{BASE_URL}/event/{e['id']}/"))
+
+
 def write_ics(path, events, name, now=None):
     now = now or datetime.now(TZ_TAIPEI)
     body = "\r\n".join(filter(None, (event_ics(e, now) for e in events if event_has_not_ended(e, now))))
@@ -1183,7 +1190,10 @@ def related_events(event, events, limit=8):
         ranked.append((score, abs((candidate_dt - base_dt).total_seconds()), candidate["start_at"], candidate, reason))
 
     ranked.sort(key=lambda row: (-row[0], row[1], row[2], row[3].get("title") or ""))
-    return [(candidate, reason) for _, _, _, candidate, reason in ranked[:limit]]
+    picked = [(candidate, reason) for _, _, _, candidate, reason in ranked[:limit]]
+    # 還能參加的排前面；同組內維持相關程度順序
+    now = datetime.now(TZ_TAIPEI)
+    return sorted(picked, key=lambda pair: not event_has_not_ended(pair[0], now))
 
 
 # 社群貼文常拿罕用字當裝飾（𓂃𓂃꙳），一般裝置沒有字型，只會顯示成方框
@@ -1288,38 +1298,42 @@ def detail_page(e, org=None, org_sections=(), alt_posts=(), related=(), with_tim
     organizer_differs = bool(org and organizer and organizer != org[1] and organizer not in org[1]
                              and (e.get("source") or {}).get("platform") in ("api", "bulletin"))
     follow_noun = "來源" if organizer_differs else "主辦"
+    host_kind = (org[2] if org and len(org) > 2 else "") or ORG_LABEL.get(e.get("organizer_type"), "")
     rows = [
-        ("時間", fmt_range(st, en, e.get("all_day"))),
-        ("地點", loc or "詳見原始貼文"),
+        ("時間", fmt_range(st, en, e.get("all_day")) + ("（原公告未註明時間）" if len(st or "") >= 10 and (e.get("all_day") or st[11:16] in ("", "00:00")) and (en or st)[:10] == st[:10] else "")),
+        ("地點", esc(loc) if loc else (f'<a href="{esc(alt_posts[0]["url"])}" rel="noopener" target="_blank">詳見原始貼文\u00a0↗</a>' if alt_posts else "詳見原始貼文")),
         # 收錄單位是公告平台（如 NYCU LIFE 活動系統）時，主辦寫實際的辦理單位，平台另列「收錄自」
         ("主辦", (f"{esc(organizer)}（{ORG_LABEL.get(e.get('organizer_type'), '')}）" if organizer_differs else
-                 f'<a href="/org/{org[0]}/">{esc(org[1])}</a>（{ORG_LABEL.get(e.get("organizer_type"), "")}）'
+                 f'<a href="/org/{org[0]}/">{esc(org[1])}</a>' + (f'（{esc(host_kind)}）' if host_kind else "")
                  if org else f"{esc(e.get('organizer'))}（{ORG_LABEL.get(e.get('organizer_type'), '')}）")),
         ("收錄自", f'<a href="/org/{org[0]}/">{esc(org[1])}</a>' if organizer_differs else None),
-        ("類型", e.get("category")),
-        ("報名", {"required": "需事先報名", "free": "自由入場，免報名"}.get(e.get("reg"))),
-        ("費用", e.get("price") or {"free": "免費", "paid": "需付費（金額見原文）"}.get(e.get("fee"))),
+        # 類型已寫在標題上方的標籤；報名與費用合成一列，手機上少捲一段才到報名按鈕
+        ("報名與費用", "・".join(x for x in (
+            {"required": "需事先報名", "free": "自由入場，免報名"}.get(e.get("reg")),
+            e.get("price") or {"free": "免費", "paid": "需付費（金額見原文）"}.get(e.get("fee"))) if x)),
         ("報名截止", fmt_dt(e.get("registration_deadline"))),
         ("原始貼文", "、".join(
-            f'<a href="{esc(p["url"])}" rel="noopener" target="_blank">{esc(p["label"])} ↗</a>'
+            f'<a href="{esc(p["url"])}" rel="noopener" target="_blank">{esc(p["label"])}\u00a0↗</a>'
             for p in alt_posts) or None),
     ]
     location_note = ('<small class="meta-note">地圖標示為校區約略位置，實際會場請查看原始公告。</small>'
                      if (e.get("geo") or {}).get("approximate") else "")
     meta_html = "".join(
-        f"<div class='meta-row'><dt>{esc(k)}</dt><dd>{v if k in ('主辦', '收錄自', '原始貼文') else esc(v)}{location_note if k == '地點' else ''}</dd></div>"
+        f"<div class='meta-row'><dt>{esc(k)}</dt><dd>{v if k in ('地點', '主辦', '收錄自', '原始貼文') else esc(v)}{location_note if k == '地點' else ''}</dd></div>"
         for k, v in rows if v)
-    review = ('<p class="review-note">⚠️ 此活動由 AI 從公開貼文擷取，欄位尚待確認，請以原始貼文為準。</p>'
-              if e["extraction"].get("needs_review") else "")
-    quality_issues = event_quality_issues(e)
+    needs_review = bool(e["extraction"].get("needs_review"))
     # Approximate coordinates are explained beside the location; they are not a
     # missing-field warning and should not turn an otherwise complete event into
     # a review card.
-    display_issues = [i for i in quality_issues if i["code"] != "approximate_geo"]
-    if display_issues:
-        review += ('<div class="review-note"><strong>資料待確認</strong><ul>'
-                   + "".join(f'<li>{esc(READER_QUALITY_TEXT.get(i["code"], i["message"]))}</li>' for i in display_issues)
-                   + f'</ul><a href="/quality/">查看資料缺漏與更正方式</a></div>')
+    display_issues = [i for i in event_quality_issues(e) if i["code"] != "approximate_geo"]
+    # 需要讀者留意的事合併成一張提示：由來一句、缺漏逐點、更正入口。
+    review = ""
+    if needs_review or display_issues:
+        review = ('<aside class="review-note"><strong>資料待確認</strong>'
+                  + ('<p>這則活動由 AI 從公開貼文擷取，出發前請再看一次原始貼文。</p>' if needs_review else "")
+                  + ("<ul>" + "".join(f'<li>{esc(READER_QUALITY_TEXT.get(i["code"], i["message"]))}</li>' for i in display_issues
+                                      if not (needs_review and i["code"] == "extraction_review")) + "</ul>")
+                  + '<a href="/quality/">知道正確資訊？告訴我們 →</a></aside>').replace("<ul></ul>", "")
     if e.get("poster_image"):
         poster = f'<img class="detail-poster" src="{esc(e["poster_image"])}" alt="{esc(e["title"])} 活動海報">'
     elif e.get("image_kind") == "source_screenshot":
@@ -1342,8 +1356,10 @@ def detail_page(e, org=None, org_sections=(), alt_posts=(), related=(), with_tim
                   f'<strong>{category}</strong><span class="event-cover-note">示意封面</span></div></div>')
     map_action_label = "查看約略位置（非實際會場）" if (e.get("geo") or {}).get("approximate") else "在地圖上看"
     primary_actions = "".join(filter(None, [
-        f'<a class="btn btn-primary" href="{esc(e["registration_url"])}" rel="noopener">報名／活動頁</a>' if e.get("registration_url") else None,
-        f'<a class="btn" href="{gcal}" rel="noopener">加入 Google 日曆</a>' if gcal else None,
+        f'<a class="btn btn-primary detail-register" href="{esc(e["registration_url"])}" rel="noopener">報名／活動頁</a>' if e.get("registration_url") else None,
+        (f'<details class="btn-menu detail-gcal"><summary class="btn">加入行事曆</summary><div class="btn-menu-list">'
+         f'<a href="{gcal}" rel="noopener">Google 日曆</a>'
+         f'<a href="/event/{e["id"]}/event.ics">Apple 行事曆、Outlook</a></div></details>') if gcal else None,
         # 原始貼文統一列在資訊列（含帳號／平台／日期），不另設按鈕
         (f'<button class="btn going-btn going-btn-label" data-event-id="{e["id"]}" '
          f'data-event-title="{esc(e["title"])}" aria-pressed="false" '
@@ -1355,9 +1371,9 @@ def detail_page(e, org=None, org_sections=(), alt_posts=(), related=(), with_tim
          '<span class="going-count" hidden></span></button>'),
     ]))
     secondary_actions = "".join(filter(None, [
-        (f'<a class="btn" href="https://www.google.com/maps?q={e["geo"]["lat"]},{e["geo"]["lng"]}" rel="noopener">{map_action_label}</a>'
+        (f'<a class="btn" href="https://www.google.com/maps?q={e["geo"]["lat"]},{e["geo"]["lng"]}" rel="noopener"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M17.657 16.657l-4.243 4.243a2 2 0 0 1 -2.827 0l-4.244 -4.243a8 8 0 1 1 11.314 0z"/></svg>{map_action_label}</a>'
          if e.get("geo") else None),
-        f'<button class="btn btn-share" data-url="{BASE_URL}/event/{e["id"]}/" data-title="{esc(e["title"])}">分享</button>',
+        f'<button class="btn btn-share" data-url="{BASE_URL}/event/{e["id"]}/" data-title="{esc(e["title"])}">{FEED_ICON["send"]}<span>分享</span></button>',
         (f'<button class="btn heart-btn heart-btn-label" data-org-id="{org[0]}" data-org-name="{esc(org[1])}" '
          f'aria-pressed="false" aria-label="追蹤{follow_noun}：{esc(org[1])}" title="追蹤{follow_noun}：{esc(org[1])}">{FEED_ICON["heart"]}'
          f'<span class="hb-follow">追蹤{follow_noun}</span><span class="hb-following">追蹤中</span></button>') if org else None,
@@ -1385,22 +1401,23 @@ def detail_page(e, org=None, org_sections=(), alt_posts=(), related=(), with_tim
     more_sections = f"""{(f'<section class="related-events"><h2>可能相關的活動</h2>'
       f'<p class="src-desc">依標題、日期、時間、校區與場地自動整理，實際關係以主辦單位公告為準。</p>'
       f'<ul class="org-evs">'
-      + ''.join(f'<li class="org-ev related-event"><a href="/event/{candidate["id"]}/">'
-                f'<span class="org-ev-date">{fmt_dt(candidate["start_at"], candidate.get("all_day"))}</span>'
+      + ''.join(f'<li class="org-ev related-event"><a href="/event/{candidate["id"]}/" data-start="{esc(candidate["start_at"])}" data-end="{esc(candidate.get("end_at") or "")}" data-all-day="{int(bool(candidate.get("all_day")))}">'
+                f'<span class="org-ev-date">{event_when(candidate)}</span>'
                 f'<span class="related-event-title">{esc(candidate["title"])}</span>'
                 f'<span class="related-event-reason">{esc(reason)}</span></a></li>'
                 for candidate, reason in related)
       + '</ul></section>') if related else ''}
     {''.join(
       (f'<section class="org-more"><h2>來自 <a href="/org/{oid}/">{esc(oname)}</a> 的更多活動</h2><ul class="org-evs">'
-       + "".join(f'<li class="org-ev"><a href="/event/{s2["id"]}/"><span class="org-ev-date">{fmt_dt(s2["start_at"], s2.get("all_day"))}</span>{esc(s2["title"])}</a></li>' for s2 in sibs)
+       + "".join(f'<li class="org-ev"><a href="/event/{s2["id"]}/" data-start="{esc(s2["start_at"])}" data-end="{esc(s2.get("end_at") or "")}" data-all-day="{int(bool(s2.get("all_day")))}"><span class="org-ev-date">{event_when(s2)}</span>{esc(s2["title"])}</a></li>' for s2 in sibs)
        + f'</ul><p class="src-desc"><a href="/org/{oid}/">查看 {esc(oname)} 的完整頁面 →</a></p></section>')
       if sibs else
       (f'<section class="org-more"><h2>來自 <a href="/org/{oid}/">{esc(oname)}</a> 的更多活動</h2>'
        f'<p class="src-desc">這是目前收錄自該單位的唯一活動。<a href="/org/{oid}/">查看 {esc(oname)} 的完整頁面 →</a></p></section>')
       for oid, oname, sibs in org_sections)}"""
-    content = f"""<article class="detail">
-{review}
+    timing = "".join(f' data-{key}="{esc(str(value))}"' for key, value in
+                     (("start", st), ("end", en), ("all-day", "1" if e.get("all_day") else "")) if value)
+    content = f"""<article class="detail"{timing}>
 <div class="detail-grid">
   <div class="detail-media">{poster}</div>
   <div class="detail-body">
@@ -1408,6 +1425,7 @@ def detail_page(e, org=None, org_sections=(), alt_posts=(), related=(), with_tim
     <span class="chip">{esc(e.get('category'))}</span></p>
     <h1>{heading_markup(e['title'], page_heading)}</h1>
     {lede_html}
+    {review}
     <dl class="meta">{meta_html}</dl>
     <div class="actions">{actions}</div>
     <div class="desc">{''.join(f'<p>{linkify(p)}</p>' for p in (e.get('description') or '').split(chr(10)) if p.strip())}</div>
@@ -2063,15 +2081,15 @@ def org_pages(entries, events):
         past = sorted([e for e in evs if not event_has_not_ended(e, now)], key=lambda e: e["start_at"], reverse=True)
         past = [e for i, e in enumerate(past) if i < 20 or (event_end(e) and event_end(e) >= recent_cutoff)]
 
-        def ev_row(e):
+        def ev_row(e, going=False):
             # Keep the rendered date stable across builds; location remains on a second line.
-            when = fmt_dt(e["start_at"], e.get("all_day"))
-            where = " ".join(x for x in (CAMPUS_LABEL.get(e.get("campus") or ""), e.get("venue")) if x)
+            when = event_when(e)
+            where = place_label(e)
             return (f'<li class="org-ev"><a href="/event/{e["id"]}/">'
                     f'<span class="org-ev-date">{esc(when)}</span>'
                     f'<span class="org-ev-main"><span class="org-ev-title">{esc(e["title"])}</span>'
                     + (f'<span class="org-ev-where">{esc(where)}</span>' if where else '')
-                    + '</span></a></li>')
+                    + '</span></a>' + (going_btn(e, "org-ev-going") if going else "") + '</li>')
 
         avatar = (f'<img class="org-avatar" src="{esc(ent["avatar"])}" alt="">' if ent.get("avatar")
                   else '<span class="org-avatar src-avatar-fallback av-' + esc(ent["school"]) + '">'
@@ -2114,11 +2132,15 @@ def org_pages(entries, events):
                         + "".join(sched_row(r) for r in ent["schedule"])
                         + '</ul><p class="src-desc">依社團近期公開貼文整理，實際時間以社團公告為準。</p>')
         if upcoming:
-            left.append(f'<h2>即將舉行（{len(upcoming)}）</h2><ul class="org-evs">'
-                        + "".join(ev_row(e) for e in upcoming) + "</ul>")
+            # 有跨日活動時標題才提「進行中」；只看活動本身的起訖，不隨建站時刻改變。
+            heading = "進行中與即將舉行" if any(spans_days(e) for e in upcoming) else "即將舉行"
+            left.append(f'<h2>{heading}（{len(upcoming)}）</h2><ul class="org-evs">'
+                        + "".join(ev_row(e, going=True) for e in upcoming) + "</ul>")
         if past:
-            left.append(f'<h2>過往活動</h2><ul class="org-evs">'
-                        + "".join(ev_row(e) for e in past) + "</ul>")
+            # 全部留在頁面裡（站內連結與搜尋收錄不變），較舊的收合起來
+            left.append('<h2>過往活動</h2><ul class="org-evs">' + "".join(ev_row(e) for e in past[:8]) + "</ul>"
+                        + (f'<details class="org-more-past"><summary>再看 {len(past) - 8} 場過往活動</summary><ul class="org-evs">'
+                           + "".join(ev_row(e) for e in past[8:]) + "</ul></details>" if len(past) > 8 else ""))
         if not evs and ent["links"]:
             left.append('<div class="empty-state"><p class="empty-state-title">還沒有收錄到這個單位的活動</p>'
                         '<p class="empty-state-body">竹梅會持續整理它的公開帳號；有新活動時會列在這裡。'
@@ -2206,12 +2228,12 @@ def org_pages(entries, events):
 
 def source_page(events, entries):
     """/source/：首批表格預渲染（SSR），無 JS 時仍顯示完整名錄；app.js 讀 sources.json 後原地重繪加上篩選排序。"""
-    content = f"""<section class="hero"><h1>資料來源與機構名錄</h1>
+    content = f"""<section class="hero"><h1>資料來源名錄</h1>
 <p class="src-count-line"><span id="src-count" aria-live="polite">共收錄 {len(entries)} 個單位。</span></p>
 <p>以兩校 114 學年度官方社團名冊為底，加上竹梅監測中的公告與社群帳號。還沒有公開帳號的單位也列出；知道它們的 IG／FB，歡迎<a href="/submit/">回報給我們</a>。</p></section>
 <section class="filters" aria-label="名錄篩選">
-  <div class="filter-row"><span class="label">學校</span><span id="sf-school" class="fgroup"></span>
-    <span class="search-hit"><input id="search" type="search" placeholder="搜尋社團、單位…" aria-label="搜尋名錄"></span></div>
+  <label class="search-hit filter-search"><input id="search" type="search" placeholder="搜尋社團、單位…" aria-label="搜尋名錄"></label>
+  <div class="filter-row"><span class="label">學校</span><span id="sf-school" class="fgroup"></span></div>
   <div class="filter-row"><span class="label">狀態</span><span id="sf-status" class="fgroup"></span></div>
   <div class="filter-row"><span class="label">類型</span><span id="sf-kind" class="fgroup"></span></div>
   <div class="filter-row"><span class="label">標籤</span><span id="sf-tag" class="fgroup"></span></div>
@@ -2569,6 +2591,18 @@ def feed_plat_badge(p):
             f'title="{esc(label)}" aria-label="{esc(label)}">{icon}</a>')
 
 
+def feed_text_html(p):
+    """貼文第一行夠短時當標題（粗體）；和下方活動卡同名時不重複。app.js feedTextHtml() 同構。"""
+    text = p.get("text") or ""
+    lead, _, rest = text.partition("\n")
+    lead = lead.strip()
+    if not rest.strip() or not 2 < len(lead) <= 44:
+        return esc(text)
+    if p.get("events") and lead == (p["events"][0].get("title") or "").strip():
+        return esc(rest.strip())
+    return f'<strong class="feed-lead">{esc(lead)}</strong>{esc(rest.strip())}'
+
+
 def _feed_row(p, now):
     esc = html.escape
     if p.get("avatar"):
@@ -2589,7 +2623,7 @@ def _feed_row(p, now):
             f'<span class="feed-time">{esc(_feed_ago(p.get("posted_at"), now))}'
             + ('<span class="feed-late">・新收錄</span>' if p.get("late") else "") + f'</span>{menu}</div>')
     long_text = len(p.get("text") or "") > FEED_FOLD_CHARS
-    body = ((f'<p class="feed-text{" is-long" if long_text else ""}">{esc(p["text"])}</p>' if p.get("text") else "") +
+    body = ((f'<p class="feed-text{" is-long" if long_text else ""}">{feed_text_html(p)}</p>' if p.get("text") else "") +
             ('<button class="feed-text-toggle" type="button">顯示全文</button>' if long_text else "") +
             feed_img(p))
     evs = ('<div class="feed-evs">' + "".join(_feed_ev_chip(e) for e in p["events"]) + "</div>") if p["events"] else ""
@@ -2754,6 +2788,30 @@ def prerender_story_strip():
     print(f"prerender: {len(items)} story accounts into index.html")
 
 
+def prerender_soon(events, shown=16):
+    """首頁「接下來的活動」：近期定時活動的橫向小卡。app.js initSoon() 拿掉已結束的並改寫今天／明天，
+    所以多備幾張，兩次建站之間也不會空掉。"""
+    now = datetime.now(TZ_TAIPEI)
+    rows = sorted((e for e in events if not is_period_event(e) and event_has_not_ended(e, now)
+                   and _iso_dt(e["start_at"]).astimezone(TZ_TAIPEI).date() >= now.date()),
+                  key=lambda e: (e["start_at"], e["title"]))[:shown]
+
+    def card(e):
+        start = _iso_dt(e["start_at"]).astimezone(TZ_TAIPEI)
+        clock = clock_label(e, start)
+        end = f' data-end="{esc(e["end_at"])}"' if e.get("end_at") else ""
+        return (f'<a class="soon-card soon-{esc(e.get("school") or "other")}" href="/event/{e["id"]}/" data-start="{esc(e["start_at"])}"{end} data-all-day="{int(bool(e.get("all_day")))}">'
+                f'<span class="soon-when"><b class="soon-day">{start.month}/{start.day}</b> {clock}</span>'
+                f'<strong>{esc(e["title"])}</strong><span class="soon-where">{school_tag(e.get("school"))}{esc(place_label(e) or "地點見活動頁")}</span></a>')
+
+    body = ('<section id="home-soon" class="home-soon" aria-labelledby="soon-heading"><header><h2 id="soon-heading">接下來的活動</h2>'
+            '<nav aria-label="活動入口"><a href="/events/nthu/">清大</a><a href="/events/nycu/">陽明交大</a><a href="/events/talks/">演講</a>'
+            '<a class="soon-all" href="/events/">看全部</a></nav></header>'
+            f'<div class="soon-cards">{"".join(card(e) for e in rows)}</div></section>') if rows else ""
+    _inject_ssr(SITE / "index.html", "ssr-soon", body)
+    print(f"prerender: {len(rows)} upcoming events into index.html")
+
+
 def _ev_when(e, with_weekday=True):
     if is_period_event(e):
         return period_label(e)
@@ -2762,10 +2820,83 @@ def _ev_when(e, with_weekday=True):
     return f"{d.month}/{d.day}{wd}" + ("" if e.get("all_day") else f" {d.hour:02d}:{d.minute:02d}")
 
 
-def _ev_list_row(e):
-    """app.js initList 的 listRow()：/events/ 列表列。"""
+def place_label(e):
+    """列表用的地點：有場地名稱時不再冠上「其他地點」，場地已含校區名時也不重複。"""
+    campus, venue = CAMPUS_LABEL.get(e.get("campus") or "", ""), (e.get("venue") or "").strip()
+    if venue and (e.get("campus") == "other" or venue.startswith(campus)):
+        return venue
+    return " ".join(x for x in (campus, venue) if x)
+
+
+def clock_label(e, start):
+    """app.js clockLabel()：只公告日期的活動寫「未註明時間」，不寫成半夜開始，也不猜是全天。"""
+    return "未註明時間" if e.get("all_day") or (start.hour, start.minute) == (0, 0) else f"{start:%H:%M}"
+
+
+def spans_days(e):
+    start, end = _iso_dt(e["start_at"]), _iso_dt(e.get("end_at"))
+    if not start or not end or end.date() <= start.date():
+        return False
+    return bool(e.get("all_day")) or (end.replace(tzinfo=end.tzinfo or TZ_TAIPEI) - start.replace(tzinfo=start.tzinfo or TZ_TAIPEI)) >= timedelta(days=1)
+
+
+def event_when(e):
+    """單位頁與「更多活動」的時間：為期一天以上的寫起訖日，免得看起來像已經過了的單日活動；
+    只是跨過午夜的活動仍寫開始時刻。"""
+    if spans_days(e):
+        return f'{fmt_dt(e["start_at"], True)[:-3]}–{fmt_dt(e["end_at"], True)[5:-3]}'
+    return fmt_dt(e["start_at"], e.get("all_day"))
+
+
+def school_tag(school):
+    """app.js schoolTag()：校別一律寫字，色條只是輔助。"""
+    name = {"nthu": "清大", "nycu": "陽明交大", "both": "兩校", "external": "校外"}.get(school)
+    return f'<span class="sch sch-{school}">{name}</span>' if name else ""
+
+
+def _day_heading(day, today):
+    """app.js dayHeading()：今天／明天加註，其餘寫日期與星期。"""
+    label = f"{day.month}/{day.day}（{'日一二三四五六'[(day.weekday() + 1) % 7]}）"
+    near = {0: "今天", 1: "明天"}.get((day - today).days) if today else None
+    return f"<strong>{near}</strong> {label}" if near else f"<strong>{label}</strong>"
+
+
+def event_day_groups(events, now, near=True):
+    """定時活動依日期分組：[(標題 HTML, 該日活動)]；已開始且還沒結束的跨日活動歸在「進行中」。
+    near=False 給不會由 app.js 重繪的頁面：不寫「今天／明天」，下次建站前過了午夜也不會寫錯。"""
+    groups, order = {}, []
+    for e in events:
+        start, end = _iso_dt(e["start_at"]).astimezone(TZ_TAIPEI), _iso_dt(e.get("end_at"))
+        ongoing = start.date() < now.date() and end is not None and end >= now
+        key = "ongoing" if ongoing else start.date()
+        if key not in groups:
+            groups[key] = []
+            order.append(key)
+        groups[key].append(e)
+    order.sort(key=lambda key: date.min if key == "ongoing" else key)  # 進行中排最前，其餘依日期
+    return [("<strong>進行中</strong>" if key == "ongoing" else _day_heading(key, now.date() if near else None), groups[key]) for key in order]
+
+
+def going_btn(e, extra_class):
+    """「我會去」圖示按鈕；文字由 CSS 寫在圖示下方，狀態由 app.js 同步。"""
+    return (f'<button class="going-btn {extra_class}" data-event-id="{esc(e["id"])}" data-event-title="{esc(e["title"])}" '
+            f'aria-pressed="false" aria-label="我會去：{esc(e["title"])}" title="我會去：{esc(e["title"])}">{FEED_ICON["ticket"]}'
+            '<span class="sr-only going-state-label">我會去</span><span class="going-count" hidden></span></button>')
+
+
+def day_rows_html(events, now, near=True):
+    """定時活動列：每天一個標題，列上只留時刻。"""
+    return "".join(
+        f'<h3 class="event-day">{heading}<span>{len(group)} 場</span></h3>'
+        + "".join(_ev_list_row(e, group="ongoing" if "進行中" in heading else "day") for e in group)
+        for heading, group in event_day_groups(events, now, near))
+
+
+def _ev_list_row(e, group=None):
+    """app.js initList 的 listRow()：/events/ 列表列。
+    group="day"：日期已寫在分組標題，列上只留時刻；group="ongoing"：只寫到哪天結束。"""
     esc = html.escape
-    where = " ".join(x for x in (CAMPUS_LABEL.get(e.get("campus") or ""), e.get("venue")) if x)
+    where = place_label(e)
     sch = e.get("school")
     if e.get("poster_image"):
         thumb = f'<img class="evr-thumb" src="{esc(e["poster_image"])}" alt="" loading="lazy">'
@@ -2777,16 +2908,22 @@ def _ev_list_row(e):
     chips = (('<span class="chip chip-reg-req">需報名</span>' if reg == "required" else
               '<span class="chip chip-reg-free">自由入場</span>' if reg == "free" else "") +
              ('<span class="chip chip-fee-free">免費</span>' if fee == "free" else
-              '<span class="chip chip-fee-paid">$</span>' if fee == "paid" else "") +
+              '<span class="chip chip-fee-paid">付費</span>' if fee == "paid" else "") +
              ('<span class="chip chip-review">待確認</span>' if (e.get("extraction") or {}).get("needs_review") else ""))
-    meta = "｜".join(x for x in (where, e.get("organizer")) if x)
+    start = _iso_dt(e["start_at"]).astimezone(TZ_TAIPEI)
+    when = _ev_when(e)
+    if group == "day":
+        when = clock_label(e, start)
+    elif group == "ongoing":
+        when = "至 " + fmt_dt(e["end_at"], True)[5:]
     row_heart = (heart_btn(e["org_id"], e.get("org_name") or e.get("organizer") or "", "ev-row-heart")
                  if e.get("org_id") else "")
-    return (f'<div class="ev-row-wrap">{row_heart}'
+    return (f'<div class="ev-row-wrap">{going_btn(e, "ev-row-going")}{row_heart}'
             f'<a class="ev-row ev-row-{esc(sch or "")}" href="/event/{e["id"]}/">{thumb}'
-            f'<span class="evr-main"><span class="evr-when"><span class="evr-date">{esc(_ev_when(e))}</span>{chips}</span>'
+            f'<span class="evr-main"><span class="evr-when"><span class="evr-date">{esc(when)}</span>{chips}</span>'
             f'<span class="evr-title">{esc(e["title"])}</span>'
-            f'<span class="evr-meta">{esc(meta)}</span></span></a></div>')
+            + (f'<span class="evr-meta">{esc(where)}</span>' if where else "")
+            + f'<span class="evr-org">{school_tag(sch)}{esc(e.get("organizer") or "")}</span></span></a></div>')
 
 
 def period_label(e):
@@ -2823,10 +2960,10 @@ def prerender_events(events):
         return end if end is not None and start <= now <= end else start
 
     rows.sort(key=lambda e: (sort_time(e), e["start_at"], e["title"]))
-    body = "".join('<h2 class="event-section-title">' + label + f' · {len(group)} 場</h2>'
-                   + "".join(_ev_list_row(e) for e in group)
-                   for label, group in (("定時活動", [e for e in rows if not is_period_event(e)]),
-                                        ("期間活動", [e for e in rows if is_period_event(e)])) if group) or \
+    timed, periods = [e for e in rows if not is_period_event(e)], [e for e in rows if is_period_event(e)]
+    body = ((f'<h2 class="event-section-title">定時活動 · {len(timed)} 場</h2>' + day_rows_html(timed, now) if timed else "")
+        + (f'<h2 class="event-section-title" id="period-events">期間活動 · {len(periods)} 場</h2>'
+           + "".join(_ev_list_row(e) for e in periods) if periods else "")) or \
         ('<div class="empty-state"><p class="empty-state-title">沒有符合條件的活動</p>'
          '<p class="empty-state-body">試著放寬篩選，或把時間改成「全部」，也會列出已經結束的活動。</p>'
          '<a class="btn" href="/events/?time=all">看全部時間的活動</a></div>')
@@ -2865,7 +3002,7 @@ def prerender_calendar(events, months_ahead=2):
             items = ""
             for e in day_events:
                 d = _iso_dt(e["start_at"]).astimezone(TZ_TAIPEI)
-                when = "全天" if e.get("all_day") else f"{d.hour:02d}:{d.minute:02d}"
+                when = clock_label(e, d)
                 where = " ".join(x for x in (CAMPUS_LABEL.get(e.get("campus") or ""), e.get("venue")) if x)
                 items += (f'<a class="agd-ev ev-{esc(e.get("school") or "")}" href="/event/{e["id"]}/">'
                           f'<span class="agd-when">{esc(when)}</span>'
@@ -3141,7 +3278,7 @@ def main():
     same_day_twins = Counter((e["title"], (e.get("start_at") or "")[:10]) for e in events)
     for e in events:
         ent = sid_to_entry.get(e["source"]["source_id"])
-        org = (ent["id"], ent["name"]) if ent else None
+        org = (ent["id"], ent["name"], "公告平台" if ent["kind"] == "bulletin" else KIND_LABEL.get(ent["kind"], "")) if ent else None
         # 每個來源單位（主來源優先）各一段「更多活動」
         org_sections, seen_ent = [], set()
         for src in [e["source"]] + e.get("alt_posts", []):
@@ -3166,6 +3303,7 @@ def main():
                               "label": (f'{ent2["name"]}（{plat}{when}）' if ent2 else plat + when.lstrip("，"))})
         d = SITE / "event" / e["id"]
         d.mkdir(parents=True, exist_ok=True)
+        write_event_ics(d / "event.ics", e, build_now)
         related = related_events(e, events)
         (d / "index.html").write_text(detail_page(
             e, org=org, org_sections=org_sections, alt_posts=alt_posts, related=related,
@@ -3176,11 +3314,13 @@ def main():
     org_ids = source_page(events, entries)
     prerender_feed(build_posts_data(events, sid_to_entry))
     prerender_story_strip()
+    prerender_soon(events)
     prerender_events(events)
     prerender_calendar(events)
     prerender_stories()
     from search_discovery import build_search_pages, write_search_sitemap
-    hub_paths = build_search_pages(SITE, events, build_now, BASE_URL, page_shell, _ev_list_row)
+    hub_paths = build_search_pages(SITE, events, build_now, BASE_URL, page_shell, _ev_list_row,
+                                   timed_rows=lambda rows: day_rows_html(rows, build_now, near=False))
     canonicalize_shared_shell()
     version_static_assets()
 

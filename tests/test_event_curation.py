@@ -82,6 +82,27 @@ class CurationTests(unittest.TestCase):
             self.assertEqual(calendar.count('/event/interview/'), 1)
             self.assertNotIn('/event/camp/', calendar)
 
+    def test_event_crossing_midnight_keeps_its_start_time(self):
+        late = event("late", "2026-09-17T19:00:00+08:00", "2026-09-18T02:00:00+08:00", all_day=False)
+        self.assertFalse(b.spans_days(late))
+        self.assertIn("19:00", b.event_when(late))
+        show = event("show", "2026-09-17T09:00:00+08:00", "2026-09-20T17:00:00+08:00", all_day=False)
+        self.assertTrue(b.spans_days(show))
+        self.assertIn("9/20", b.event_when(show))
+
+    def test_day_groups_stay_in_date_order(self):
+        now = datetime(2026, 9, 17, 10, tzinfo=b.TZ_TAIPEI)
+        tomorrow = event("tomorrow", "2026-09-18T07:00:00+08:00", "2026-09-18T08:00:00+08:00", all_day=False)
+        today = event("today", "2026-09-17T09:00:00+08:00", "2026-09-18T08:30:00+08:00", all_day=False)
+        ongoing = event("ongoing", "2026-09-15T09:00:00+08:00", "2026-09-19T08:00:00+08:00", all_day=False)
+        titles = [title for title, _ in b.event_day_groups([tomorrow, today, ongoing], now)]
+        self.assertEqual([t.split("</strong>")[0] for t in titles], ["<strong>進行中", "<strong>今天", "<strong>明天"])
+
+    def test_date_only_event_is_labelled_not_midnight(self):
+        start = datetime(2026, 9, 17, tzinfo=b.TZ_TAIPEI)
+        self.assertEqual(b.clock_label({"all_day": False}, start), "未註明時間")
+        self.assertEqual(b.clock_label({"all_day": False}, start.replace(hour=9)), "09:00")
+
 
 if __name__ == "__main__":
     unittest.main()

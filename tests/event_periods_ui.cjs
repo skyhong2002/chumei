@@ -21,7 +21,7 @@ const context = vm.createContext({
     {id: 'camp', title: 'Camp', school: 'both', start_at: '2026-09-03T00:00:00+08:00', end_at: '2026-09-05T23:59:59+08:00'}
   ]
 });
-vm.runInContext(between('  function isPeriodEvent(', '  // 活動列表依'), context);
+vm.runInContext(between('  function eventHasNotEnded(', '  // 活動列表依'), context);
 vm.runInContext(between('    function periodsInRange(', '    var calendarOrgs'), context);
 vm.runInContext(between('    function renderDay(', '    calEl.addEventListener'), context);
 let mobile = vm.runInContext('agendaMonthHtml(new Date(2026, 8, 1))', context);
@@ -30,6 +30,12 @@ assert(mobile.includes('9/2–9/7'));
 assert.equal((mobile.match(/\/event\/interview\//g) || []).length, 1);
 assert(!mobile.includes('/event/camp/'));
 assert(mobile.includes('3 場'));
+// Later the same day the talk is over: folded away, not counted, and no longer offered.
+context.now = new Date('2026-09-06T23:30:00+08:00');
+context.byDay['2026-09-06'][0].end_at = '2026-09-06T21:00:00+08:00';
+mobile = vm.runInContext('agendaMonthHtml(new Date(2026, 8, 1))', context);
+assert(mobile.includes('今天已結束的 1 場') && mobile.includes('2 場'));
+context.now = new Date('2026-09-06T12:00:00+08:00');
 context.window.innerWidth = 1200;
 let desktop = vm.runInContext('monthHtml(new Date(2026, 8, 1))', context);
 assert(!desktop.includes('data-cal-event="interview"'));

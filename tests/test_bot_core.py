@@ -145,6 +145,48 @@ class BotCoreTest(unittest.TestCase):
         self.assertEqual(r["kind"], "help")
         self.assertIn("chumei.observe.tw", r["text"])
 
+    def test_site_link_carries_the_same_date_range(self):
+        url = bot_core.answer("這週末", NOW)["footer"]
+        self.assertIn("from=2026-08-22", url)
+        self.assertIn("to=2026-08-23", url)
+
+    def test_date_only_event_never_reads_as_midnight(self):
+        self.assertEqual(bot_core.format_when({"start_at": "2026-08-23T00:00:00+08:00"}), "8/23（日）")
+
+    def test_line_flex_keeps_every_event_tappable_without_raw_urls(self):
+        import bot_line
+        reply = bot_core.answer("這週末", NOW)
+        message = bot_line.flex(reply)
+        self.assertEqual(message["type"], "flex")
+        self.assertLessEqual(len(message["altText"]), 400)
+        self.assertEqual(sorted(tappable(message["contents"]["body"])), sorted(e["url"] for e in reply["events"]))
+        self.assertNotIn("https://", " ".join(texts(message["contents"])))
+        self.assertIsNone(bot_line.flex(bot_core.answer("量子詠春拳", NOW)))
+
+    def test_line_falls_back_to_text_when_flex_is_rejected(self):
+        import bot_line
+        from unittest import mock
+        sent = []
+
+        def post(url, **kwargs):
+            sent.append(kwargs["json"]["messages"][0]["type"])
+            return mock.Mock(status_code=400 if len(sent) == 1 else 200, text="")
+
+        with mock.patch.object(bot_line, "access_token", return_value="t"), mock.patch.object(bot_line.requests, "post", post):
+            bot_line.send_reply("reply", "文字版", {"type": "flex", "altText": "x", "contents": {}})
+        self.assertEqual(sent, ["flex", "text"])
+
+
+def tappable(node):
+    own = [node["action"]["uri"]] if node.get("action") else []
+    return own + [uri for child in node.get("contents", []) for uri in tappable(child)]
+
+
+def texts(node):
+    if "body" in node:
+        return texts(node["body"]) + texts(node["footer"])
+    return ([node["text"]] if node.get("type") == "text" else []) + [t for child in node.get("contents", []) for t in texts(child)]
+
 
 if __name__ == "__main__":
     unittest.main()

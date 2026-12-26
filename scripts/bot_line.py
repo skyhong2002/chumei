@@ -51,7 +51,7 @@ def access_token():
     return _token["value"]
 
 WELCOME = (
-    "歡迎加入竹梅活動觀測站！\n\n" + bot_core.HELP_TEXT
+    "歡迎！這裡是竹梅活動觀測站。\n\n" + bot_core.HELP_TEXT + "\n\n也可以直接點下面的按鈕。"
 )
 
 
@@ -59,18 +59,55 @@ def render(reply):
     """bot_core.answer() 結果 → LINE 純文字（不支援 markdown，網址自動變連結）。"""
     if reply["kind"] != "events":
         return reply["text"]
-    lines = [reply["title"], ""]
-    for e in reply["events"]:
-        lines.append(f"▪️ {e['title']}")
-        detail = f"{e['when']}｜{e['where']}"
-        if e["organizer"]:
-            detail += f"｜{e['organizer']}"
-        lines.append(detail)
-        lines.append(e["url"])
-        lines.append("")
+    lines = [reply["title"]]
+    for day, events in bot_core.by_day(reply["events"]):
+        lines += ["", f"【{day}】"]
+        for i, e in enumerate(events):
+            if i:
+                lines.append("")
+            lines.append(f"{e['time'] or '未註明時間'} {e['title']}")
+            lines.append("｜".join(x for x in (e["where"], e["organizer"]) if x))
+            lines.append(e["url"])
     if reply["more"]:
-        lines.append(f"…還有 {reply['more']} 場，完整清單：{reply['footer']}")
-    return "\n".join(lines).strip()
+        lines += ["", f"還有 {reply['more']} 場，到網站繼續看：", reply["footer"]]
+    return "\n".join(lines)
+
+
+def _text(text, **style):
+    return {"type": "text", "text": text, "wrap": True, **style}
+
+
+def flex(reply):
+    """活動清單的 Flex 訊息：整列可點，不必把網址攤在訊息裡。其他種類回 None（用純文字）。"""
+    if reply["kind"] != "events":
+        return None
+    rows = [_text(reply["title"], weight="bold", size="lg")]
+    for day, events in bot_core.by_day(reply["events"]):
+        rows += [{"type": "separator", "margin": "lg"}, _text(day, weight="bold", size="sm", color="#0045F2", margin="lg")]
+        for e in events:
+            detail = "｜".join(x for x in (e["where"], e["organizer"]) if x)
+            rows.append({
+                "type": "box", "layout": "horizontal", "spacing": "md", "margin": "md",
+                "action": {"type": "uri", "label": "看活動", "uri": e["url"]},
+                "contents": [
+                    _text(e["time"] or "未註明", size="sm", weight="bold", flex=0),
+                    {"type": "box", "layout": "vertical", "flex": 1,
+                     "contents": [_text(e["title"], size="md", weight="bold", maxLines=2)]
+                     + ([_text(detail, size="xs", color="#5B6478", maxLines=2)] if detail else [])},
+                ],
+            })
+    label = "在網站看更多" if reply["more"] else "在網站看清單"
+    return {
+        "type": "flex",
+        "altText": render(reply)[:400],
+        "contents": {
+            "type": "bubble", "size": "giga",
+            "body": {"type": "box", "layout": "vertical", "contents": rows},
+            "footer": {"type": "box", "layout": "vertical", "contents": [
+                {"type": "button", "style": "primary", "color": "#0045F2",
+                 "action": {"type": "uri", "label": label, "uri": reply["footer"]}}]},
+        },
+    }
 
 
 # 每則回覆下方的快速回覆列（點按代打字，仍走免費 Reply API）
@@ -80,14 +117,17 @@ QUICK_REPLY = {"items": [
 ]}
 
 
-def send_reply(reply_token, text):
-    r = requests.post(REPLY_URL, timeout=15,
-                      headers={"Authorization": f"Bearer {access_token()}"},
-                      json={"replyToken": reply_token,
-                            "messages": [{"type": "text", "text": text[:4900],
-                                          "quickReply": QUICK_REPLY}]})
-    if r.status_code != 200:
-        print(f"bot_line: reply failed {r.status_code}: {r.text[:200]}", flush=True)
+def send_reply(reply_token, text, rich=None):
+    """rich（Flex）被 LINE 拒絕時改送純文字，不讓使用者收不到回覆。"""
+    for message in filter(None, (rich, {"type": "text", "text": text[:4900]})):
+        r = requests.post(REPLY_URL, timeout=15,
+                          headers={"Authorization": f"Bearer {access_token()}"},
+                          json={"replyToken": reply_token, "messages": [{**message, "quickReply": QUICK_REPLY}]})
+        if r.status_code == 200:
+            return
+        print(f"bot_line: {message['type']} reply failed {r.status_code}: {r.text[:200]}", flush=True)
+        if r.status_code != 400:  # 只有格式被拒才值得換一種格式再送
+            return
 
 
 def valid_signature(body, signature):
@@ -109,7 +149,8 @@ async def webhook(request):
             elif (ev.get("type") == "message"
                   and (ev.get("message") or {}).get("type") == "text"
                   and (ev.get("source") or {}).get("type") == "user"):
-                send_reply(token, render(bot_core.answer(ev["message"]["text"])))
+                reply = bot_core.answer(ev["message"]["text"])
+                send_reply(token, render(reply), flex(reply))
         except Exception as exc:
             print(f"bot_line: handle failed: {exc}", flush=True)
     return PlainTextResponse("ok")

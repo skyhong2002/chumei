@@ -37,7 +37,9 @@ button.btn.btn-primary{background:var(--color-action-primary)}
 .pp-org-empty{font-size:.85rem;color:var(--color-text-muted);align-self:center}
 .notify-top{margin-bottom:8px}
 .push-foot{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0 0}
-.push-card [hidden]{display:none!important}
+.push-card [hidden],.notify-recommended[hidden]{display:none!important}
+.notify-steps{display:flex;flex-direction:column}.notify-steps.is-settled .push-card{order:-1}
+.push-unsaved{margin:0 0 14px;padding:12px 14px;border-radius:12px;background:var(--color-warning-surface);color:var(--color-text-primary);font-size:.92rem}.push-unsaved[hidden]{display:none}.push-unsaved p{margin:0 0 10px}.push-unsaved>div{display:flex;flex-wrap:wrap;gap:8px}.push-unsaved .btn{min-height:44px}
 .push-saved{font-size:.85rem;color:var(--color-text-brand)}
 .fchip .x{margin-left:6px;opacity:.6}
 .notify-settings-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:12px}
@@ -86,35 +88,16 @@ button.btn.btn-primary{background:var(--color-action-primary)}
 <div class="prose notify-top">
 <h1>App 通知</h1>
 <p>只通知你在意的新活動。先選通知範圍，再開啟推播；設定會自動儲存。</p>
-<section class="push-card" id="push-card">
-  <div class="push-top">
-    <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 5a2 2 0 1 1 4 0a7 7 0 0 1 4 6v3a4 4 0 0 0 2 3h-16a4 4 0 0 0 2 -3v-3a7 7 0 0 1 4 -6"/><path d="M9 17v1a3 3 0 0 0 6 0v-1"/></svg></span>
-    <span class="push-title">
-      <strong id="push-state-title">檢查通知狀態⋯</strong>
-      <p class="push-status" id="push-status">檢查支援度⋯</p>
-      <p class="push-linked" id="push-linked" hidden></p>
-    </span>
-    <button class="btn btn-primary" id="push-toggle" hidden>開啟推播</button>
-  </div>
-  <div class="push-guide" id="push-ios-guide" hidden>
-    <b>iPhone／iPad 三步驟</b>（Apple 規定：要先把竹梅裝成 App 才能收推播）
-    <ol>
-      <li>用 <b>Safari</b> 開啟這個網站，點下方<b>分享</b>按鈕 <span aria-hidden="true">⎋</span></li>
-      <li>選<b>「加入主畫面」</b>→ 加入</li>
-      <li>從<b>主畫面的竹梅圖示</b>打開，回到這一頁按「開啟推播」</li>
-    </ol>
-  </div>
-  <p class="push-preview" id="np-preview" aria-live="polite">正在計算符合的活動⋯</p>
-  <p class="push-foot">
-    <button class="fchip" id="push-test" hidden><span class="fchip-label">發送測試通知</span></button>
-    <button class="fchip" id="push-off" hidden><span class="fchip-label">關閉推播</span></button>
-  </p>
-</section>
+<div class="notify-steps" id="notify-steps">
 <section class="notify-settings-card" aria-labelledby="notify-settings-title">
   <header class="notify-settings-head">
-    <h2 id="notify-settings-title">你想收到什麼？</h2>
-    <span class="push-saved" id="pp-saved" hidden>設定已儲存 ✓</span>
+    <h2 id="notify-settings-title"><span class="step-no">1</span>你想收到什麼？</h2>
+    <span class="push-saved" id="pp-saved" role="status" hidden>設定已儲存 ✓</span>
   </header>
+  <div class="push-unsaved" id="pp-unsaved" role="alert" hidden>
+    <p><strong>這次的變更還沒儲存</strong><span id="pp-unsaved-why"></span>。通知仍照原本的設定發送。</p>
+    <div><button class="btn btn-primary" type="button" id="pp-retry">再存一次</button><button class="btn" type="button" id="pp-discard">改回原本的設定</button></div>
+  </div>
   <fieldset class="notify-mode-list" aria-label="通知範圍">
     <label class="notify-mode"><input type="radio" name="notify-mode" value="following"><span><strong>只看追蹤單位 <span class="notify-recommended">推薦</span></strong><small>只通知你已追蹤的主辦單位</small></span></label>
     <label class="notify-mode"><input type="radio" name="notify-mode" value="all"><span><strong>所有新活動</strong><small>每筆新收錄活動都通知</small></span></label>
@@ -135,6 +118,37 @@ button.btn.btn-primary{background:var(--color-action-primary)}
     <p class="push-foot"><button class="fchip" id="np-add"><span class="fchip-label">＋ 新增空白條件</span></button></p>
   </details>
 </section>
+<section class="push-card" id="push-card">
+  <div class="push-top">
+    <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 5a2 2 0 1 1 4 0a7 7 0 0 1 4 6v3a4 4 0 0 0 2 3h-16a4 4 0 0 0 2 -3v-3a7 7 0 0 1 4 -6"/><path d="M9 17v1a3 3 0 0 0 6 0v-1"/></svg></span>
+    <span class="push-title">
+      <strong><span class="step-no">2</span><span id="push-state-title">檢查通知狀態⋯</span></strong>
+      <p class="push-status" id="push-status">檢查支援度⋯</p>
+      <p class="push-linked" id="push-linked" hidden></p>
+    </span>
+    <button class="btn btn-primary" id="push-toggle" hidden>開啟推播</button>
+  </div>
+  <div class="push-guide" id="push-ios-guide" hidden>
+    <b>iPhone／iPad 三步驟</b>（Apple 規定：要先把竹梅裝成 App 才能收推播）
+    <ol>
+      <li>用 <b>Safari</b> 開啟這個網站，點下方<b>分享</b>按鈕 <span aria-hidden="true">⎋</span></li>
+      <li>選<b>「加入主畫面」</b>→ 加入</li>
+      <li>從<b>主畫面的竹梅圖示</b>打開，回到這一頁按「開啟推播」</li>
+    </ol>
+  </div>
+  <div class="push-guide" id="push-blocked-guide" hidden>
+    <b>重新允許通知</b>
+    <ol id="push-blocked-steps"></ol>
+    <button class="btn" type="button" onclick="location.reload()">我改好了，重新整理</button>
+    <p class="push-linked">不想改設定也沒關係：<a href="https://t.me/chumei_events" target="_blank" rel="noopener">Telegram 頻道</a>和<a href="/subscribe/#calendar">行事曆訂閱</a>都不需要通知權限。</p>
+  </div>
+  <p class="push-preview" id="np-preview" aria-live="polite">正在計算符合的活動⋯</p>
+  <p class="push-foot">
+    <button class="fchip" id="push-test" hidden><span class="fchip-label">發送測試通知</span></button>
+    <button class="fchip" id="push-off" hidden><span class="fchip-label">關閉推播</span></button>
+  </p>
+</section>
+</div>
 <details class="sub-combo"><summary>📖 安裝與推播教學（iPhone 必看）</summary>
   <div class="push-guide" style="border-style:solid">
     <b>📱 iPhone／iPad（Safari）</b>
@@ -187,8 +201,12 @@ button.btn.btn-primary{background:var(--color-action-primary)}
   try{var st=JSON.parse(localStorage.getItem("push-prefs")||"null"); if(st) prefs=Object.assign(prefs,st);}catch(e){}
 
   function post(url,body){
+    // 伺服器拒絕（429、登入失效…）或回應讀不懂都算失敗，呼叫端才不會把它當成已儲存
     return fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})
-      .then(function(r){return r.json()});
+      .then(function(r){return r.json().catch(function(){return {};}).then(function(data){
+        if(!r.ok||data.ok!==true)throw new Error(data.error||"伺服器暫時沒有回應");
+        return data;
+      });});
   }
   function b64ToU8(s){
     var pad="=".repeat((4-s.length%4)%4), raw=atob((s+pad).replace(/-/g,"+").replace(/_/g,"/"));
@@ -199,6 +217,7 @@ button.btn.btn-primary{background:var(--color-action-primary)}
   function setStatus(text,on){statusEl.textContent=text;statusEl.classList.toggle("on",!!on);}
   function showLinked(linked,notYet){
     var el=$("push-linked"); if(!el)return;
+    if(!$("push-blocked-guide").hidden){el.hidden=true;return;}
     el.hidden=false;
     el.innerHTML=linked
       ?(notYet?"已登入竹梅：開啟推播後這台裝置會自動綁定帳號──追蹤跨裝置同步；我會去的活動會在前一天提醒。"
@@ -208,22 +227,50 @@ button.btn.btn-primary{background:var(--color-action-primary)}
   function getSub(){
     return navigator.serviceWorker.register("/sw.js").then(function(reg){return reg.pushManager.getSubscription();});
   }
+  function keepLocal(){try{localStorage.setItem("push-prefs",JSON.stringify(prefs));}catch(e){}}
+  // 還沒送到伺服器的變更會留下記號：重新載入後仍看得到，可以再存一次或放棄
+  var UNSAVED="push-prefs-unsaved", dirty=false, sending=false;
+  // 只把通知範圍寫回本機；追蹤名單以帳號與本機為準，不拿伺服器上可能較舊的那份覆蓋
+  function keepRange(){
+    try{
+      var local=JSON.parse(localStorage.getItem("push-prefs")||"null")||{};
+      local.mode=prefs.mode;local.rules=prefs.rules;
+      localStorage.setItem("push-prefs",JSON.stringify(local));
+    }catch(e){}
+  }
+  function mark(on){try{if(on)localStorage.setItem(UNSAVED,"1");else localStorage.removeItem(UNSAVED);}catch(e){}}
+  function hasUnsaved(){try{return localStorage.getItem(UNSAVED)==="1";}catch(e){return false;}}
+  function showUnsaved(on,reason){
+    mark(on);
+    $("pp-unsaved").hidden=!on;
+    if(on)savedEl.hidden=true;
+    if(reason)$("pp-unsaved-why").textContent="（"+reason+"）";
+  }
+  function send(){
+    if(sending||!dirty)return;
+    sending=true;dirty=false;$("pp-retry").disabled=true;
+    getSub().then(function(sub){
+      if(!sub)throw new Error("這台裝置的推播已經關閉");
+      return post("/push/subscribe",{subscription:sub.toJSON(),prefs:prefs});
+    }).then(function(){return true;},function(err){return err;}).then(function(result){
+      sending=false;$("pp-retry").disabled=false;
+      if(dirty){send();return;}  // 送出期間又改了：以最後一次的結果為準
+      if(result!==true){showUnsaved(true,result.message);return;}
+      showUnsaved(false);
+      savedEl.hidden=false;
+      clearTimeout(savedTimer);
+      savedTimer=setTimeout(function(){savedEl.hidden=true;},1800);
+    });
+  }
   function save(){
-    try{localStorage.setItem("push-prefs",JSON.stringify(prefs));}catch(e){}
+    keepLocal();
     if(window.chumeiFollow) window.chumeiFollow.refresh();
     if(!subscribed)return;
+    dirty=true;mark(true);  // 伺服器確認後才清掉；這段時間重新載入也不會無聲遺失
     clearTimeout(saveTimer);
-    saveTimer=setTimeout(function(){
-      getSub().then(function(sub){
-        if(!sub)return;
-        return post("/push/subscribe",{subscription:sub.toJSON(),prefs:prefs}).then(function(){
-          savedEl.hidden=false;
-          clearTimeout(savedTimer);
-          savedTimer=setTimeout(function(){savedEl.hidden=true;},1800);
-        });
-      }).catch(function(){});
-    },600);
+    saveTimer=setTimeout(send,600);
   }
+  window.addEventListener("chumei-push-unsaved",function(){if(subscribed)showUnsaved(true);});
   // 條件維度：標籤與值和 /events/ 篩選一致
   var DIMS = [
     { k:"schools",  label:"學校", not:false,
@@ -270,7 +317,8 @@ button.btn.btn-primary{background:var(--color-action-primary)}
   }
   if(!Array.isArray(prefs.rules)) prefs.rules=[];
   prefs.rules=prefs.rules.map(normRule);
-  if(["all","following","custom"].indexOf(prefs.mode)<0){
+  var modeChosen=["all","following","custom"].indexOf(prefs.mode)>=0;
+  if(!modeChosen){
     prefs.mode=prefs.rules.length?"custom":((prefs.orgs||[]).length?"following":"all");
   }
 
@@ -489,7 +537,10 @@ button.btn.btn-primary{background:var(--color-action-primary)}
     if(count) count.textContent="（"+(prefs.orgs||[]).length+"）";
   }
   window.addEventListener("chumei-follow-change",function(){
-    try{var s=JSON.parse(localStorage.getItem("push-prefs")||"null"); if(s) prefs.orgs=s.orgs||[];}catch(e){}
+    try{var s=JSON.parse(localStorage.getItem("push-prefs")||"null"); if(s&&Array.isArray(s.orgs)) prefs.orgs=s.orgs;}catch(e){}  // 本機沒有名單不等於名單是空的
+    // 還沒自己選過範圍時，有追蹤單位就用推薦的「只看追蹤單位」。只會縮小：清空名單不會自動放寬成全部
+    if(!modeChosen&&!subscribed&&!prefs.rules.length&&(prefs.orgs||[]).length) prefs.mode="following";
+    renderMode();
     renderOrgs(); renderPreview();
   });
   function renderMode(){
@@ -497,6 +548,7 @@ button.btn.btn-primary{background:var(--color-action-primary)}
       input.checked=input.value===prefs.mode;
     });
     var total=$("np-rule-total");
+    document.querySelector(".notify-recommended").hidden=!(prefs.orgs||[]).length;
     if(total) total.textContent=prefs.rules.length?(prefs.rules.length+" 組"):"尚未新增";
   }
   function renderPreview(){
@@ -504,7 +556,7 @@ button.btn.btn-primary{background:var(--color-action-primary)}
     if(!eventsLoaded){ el.textContent="正在計算符合的活動⋯"; return; }
     var n=upcoming.filter(anyMatch).length;
     var label=prefs.mode==="all"?"所有新活動":(prefs.mode==="following"?"追蹤單位":"追蹤單位與自訂條件");
-    el.innerHTML="目前選擇「<b>"+label+"</b>」：即將舉行的 <b>"+upcoming.length+"</b> 場活動中，約有 <b>"+n+"</b> 場符合。"
+    el.innerHTML="目前選擇「<b>"+label+"</b>」：還沒結束的 <b>"+upcoming.length+"</b> 場活動中，有 <b>"+n+"</b> 場符合。"
       +(prefs.mode==="following"&&!(prefs.orgs||[]).length?" 先新增追蹤單位，才會收到通知。":"");
   }
   function renderAll(){ renderMode(); renderRules(); renderPresets(); renderOrgs(); renderPreview(); }
@@ -513,6 +565,7 @@ button.btn.btn-primary{background:var(--color-action-primary)}
   document.querySelectorAll('input[name="notify-mode"]').forEach(function(input){
     input.addEventListener("change",function(){
       if(!input.checked) return;
+      modeChosen=true;
       prefs.mode=input.value;
       if(prefs.mode==="custom") $("notify-advanced").open=true;
       changed();
@@ -521,28 +574,54 @@ button.btn.btn-primary{background:var(--color-action-primary)}
   $("np-add").addEventListener("click",function(){ prefs.mode="custom"; prefs.rules.push(emptyRule()); $("notify-advanced").open=true; changed(); });
 
   var eventsLoaded=false;
-  fetch("/data/events-index.json").then(function(r){return r.json()}).then(function(d){
-    var today=new Date(); today.setHours(0,0,0,0);
-    upcoming=(d.events||[]).filter(function(e){
-      var ts=new Date(e.start_at).getTime(); return !isNaN(ts)&&ts>=today.getTime();
+  function mainReady(){
+    return new Promise(function(done){
+      if(window.chumeiEventActive||document.readyState!=="loading")done();
+      else document.addEventListener("DOMContentLoaded",done,{once:true});
     });
-    eventsLoaded=true; catOptsCache=null; renderAll();
+  }
+  fetch("/data/events-index.json").then(function(r){return r.json()}).then(function(d){
+    // 和活動總覽「未來全部」同一個口徑：還沒結束的都算，數字才對得起來
+    // 判斷規則在主程式裡：資料先到就等主程式執行完再算，不先把已結束的算進去
+    return mainReady().then(function(){
+      upcoming=(d.events||[]).filter(window.chumeiEventActive||function(e){
+        return Date.parse(e.end_at||e.start_at)>=Date.now();  // 主程式載入失敗時的保守算法
+      });
+      eventsLoaded=true; catOptsCache=null; renderAll();
+    });
   }).catch(function(){ eventsLoaded=true; renderAll(); });
   renderAll();
 
   // ---- 訂閱流程 ----
   function uiSubscribed(){
+    $("notify-steps").classList.add("is-settled");
     subscribed=true;
     stateTitle.textContent="推播已開啟";
-    setStatus("推播已開啟──偏好改了會自動儲存。",true);
+    setStatus("這台裝置會收到通知；下面的設定改了會自動儲存。",true);
     toggle.hidden=true;testBtn.hidden=false;offBtn.hidden=false;
   }
   function uiUnsubscribed(){
+    $("notify-steps").classList.remove("is-settled");
     subscribed=false;
     stateTitle.textContent="推播尚未開啟";
     setStatus("開啟後，只有符合你條件的新活動會通知你。");
     toggle.hidden=false;toggle.textContent="開啟推播";toggle.disabled=false;
     testBtn.hidden=true;offBtn.hidden=true;
+  }
+  // 通知被封鎖時按「開啟推播」不會有反應：直接說明原因、怎麼解除，以及不需要權限的替代方式
+  function uiBlocked(){
+    $("notify-steps").classList.add("is-settled");  // 已開啟或被封鎖時，狀態排在設定前面
+    stateTitle.textContent="瀏覽器封鎖了竹梅的通知";
+    setStatus("你之前選過「封鎖」，要先在瀏覽器解除，這裡才能開啟。");
+    toggle.hidden=true;
+    var guide=$("push-blocked-guide");
+    guide.hidden=false;
+    $("push-blocked-steps").innerHTML=(isIOS
+      ?["打開 iPhone 的<b>設定</b> → <b>通知</b>","找到<b>竹梅</b>，開啟「允許通知」","回到這一頁重新整理"]
+      :/Android/.test(navigator.userAgent)
+        ?["點網址列左側的圖示 → <b>權限</b> → <b>通知</b>","改成<b>允許</b>","回到這一頁重新整理"]
+        :["點網址列左側的圖示，找到<b>通知</b>","改成<b>允許</b>","重新整理這一頁，再按「開啟推播」"]
+    ).map(function(step){return "<li>"+step+"</li>";}).join("");
   }
   function enable(){
     toggle.disabled=true;toggle.textContent="開啟中⋯";
@@ -560,11 +639,13 @@ button.btn.btn-primary{background:var(--color-action-primary)}
     }).then(function(res){
       if(!res.ok)throw new Error(res.error||"server");
       uiSubscribed();
+      keepRange();showUnsaved(false);
       setStatus("推播已開啟 ✅ 剛剛應該有收到一則歡迎通知。"+(res.linked?" 這台裝置已綁定你的竹梅帳號。":""),true);
       showLinked(res.linked);
     }).catch(function(err){
       if(String(err.message)==="permission"){
-        setStatus("你封鎖了通知權限——要在瀏覽器設定裡重新允許才能開啟。");
+        if(Notification.permission==="denied"){toggle.disabled=false;uiBlocked();return;}
+        setStatus("還沒有允許通知。想開啟時再按一次，並在瀏覽器詢問時選「允許」。");
       }else{
         setStatus("開啟失敗（"+err.message+"），稍後再試一次。");
       }
@@ -573,7 +654,8 @@ button.btn.btn-primary{background:var(--color-action-primary)}
   }
   function disable(){
     getSub().then(function(sub){
-      if(sub){post("/push/unsubscribe",{endpoint:sub.endpoint});return sub.unsubscribe();}
+      showUnsaved(false);
+      if(sub){post("/push/unsubscribe",{endpoint:sub.endpoint}).catch(function(){});return sub.unsubscribe();}
     }).then(uiUnsubscribed).catch(uiUnsubscribed);
   }
   toggle.addEventListener("click",enable);
@@ -582,7 +664,9 @@ button.btn.btn-primary{background:var(--color-action-primary)}
     getSub().then(function(sub){
       if(!sub)return;
       testBtn.querySelector(".fchip-label").textContent="已送出⋯";
-      post("/push/test",{endpoint:sub.endpoint}).then(function(){
+      post("/push/test",{endpoint:sub.endpoint}).then(function(){},function(){
+        testBtn.querySelector(".fchip-label").textContent="沒有送出，請稍後再試";
+      }).then(function(){
         setTimeout(function(){testBtn.querySelector(".fchip-label").textContent="發送測試通知";},1500);
       });
     });
@@ -600,19 +684,29 @@ button.btn.btn-primary{background:var(--color-action-primary)}
     return;
   }
   uiUnsubscribed();
+  if(Notification.permission==="denied") uiBlocked();
   fetch("/auth/me",{credentials:"same-origin"}).then(function(r){return r.json()}).then(function(me){
     if(!subscribed) showLinked(!!(me&&me.authenticated),true);
   }).catch(function(){});
-  getSub().then(function(sub){
-    if(!sub)return;
-    return post("/push/status",{endpoint:sub.endpoint}).then(function(res){
-      if(res.ok&&res.subscribed){
-        if(res.prefs){prefs=Object.assign(prefs,res.prefs);prefs.rules=(prefs.rules||[]).map(normRule);renderAll();}
+  function restore(discard){
+    return getSub().then(function(sub){
+      if(!sub)return;
+      return post("/push/status",{endpoint:sub.endpoint}).then(function(res){
+        if(!res.subscribed)return;
         uiSubscribed();
         showLinked(res.linked);
-      }
+        if(hasUnsaved()&&!discard){showUnsaved(true);return;}  // 保留使用者上次的選擇，等他決定
+        if(!res.prefs||!["all","following","custom"].includes(res.prefs.mode))return;
+        prefs=Object.assign(prefs,res.prefs);prefs.rules=(prefs.rules||[]).map(normRule);keepRange();renderAll();
+        return true;
+      });
+    }).catch(function(){return false;}).then(function(restored){
+      if(discard)showUnsaved(!restored,restored?"":"讀不到原本的設定，請稍後再試");
     });
-  }).catch(function(){});
+  }
+  $("pp-retry").addEventListener("click",function(){dirty=true;send();});
+  $("pp-discard").addEventListener("click",function(){dirty=false;restore(true);});
+  restore();
 })();
 </script>
 </main><footer class="site-footer">

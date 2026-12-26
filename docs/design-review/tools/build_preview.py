@@ -6,7 +6,8 @@
       OUT  e.g. /tmp/cm-review/builds/baseline
 
 Copies REF's tracked files to OUT/src, adds the fixture from prepare_fixture.py
-(state/, data/feeds/inbox/, cached images, mocked stories) and runs the normal
+(state/, data/feeds/inbox/, cached images, mocked stories; CM_FIXTURE picks the
+de-identified copy from deidentify_fixture.py) and runs the normal
 build steps with the clock started at the snapshot time and every non-loopback
 connection blocked. Runs under nice (and ionice on Linux) and waits while the
 host is busy (hostload.py: load1 > CM_MAX_LOAD or memory below CM_MIN_MEM_GIB). The
@@ -54,7 +55,7 @@ def main():
         shutil.rmtree(out)
     src.mkdir(parents=True)
     export(ref, src)
-    fixture = REVIEW / 'fixture'
+    fixture = Path(os.environ.get('CM_FIXTURE', REVIEW / 'fixture'))
     shutil.copytree(fixture / 'state', src / 'state', dirs_exist_ok=True)
     shutil.copytree(fixture / 'data', src / 'data', dirs_exist_ok=True)
     shutil.copytree(fixture / 'site', src / 'site', dirs_exist_ok=True)

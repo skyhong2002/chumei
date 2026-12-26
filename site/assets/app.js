@@ -222,12 +222,12 @@
     // 順序＝顯示順序。desktop:true 的會拉到桌機側欄（選單裡改為手機專屬）
     var ITEMS = [
       { href: "/notify/", label: "App 通知", icon: "bell", desktop: true, desktopOrder: 1 },
-      { href: "/submit/", label: "回報活動", icon: "flag", desktop: true, desktopOrder: 2 },
-      { href: "/source/", label: "資料來源", icon: "db", desktop: true, desktopOrder: 3 },
-      { href: "/subscribe/", label: "訂閱管道", icon: "rss" },
+      { href: "/submit/", label: "回報活動", icon: "flag", desktop: true, desktopOrder: 3 },
+      { href: "/source/", label: "資料來源", icon: "db", desktop: true, desktopOrder: 4 },
+      { href: "/subscribe/", label: "訂閱管道", icon: "rss", desktop: true, desktopOrder: 2 },
       { href: "/status/", label: "系統狀態", icon: "status" },
       { href: "/about/", label: "關於竹梅", icon: "info" },
-      { href: "/contribute/", label: "貢獻", icon: "gift", desktop: true, desktopOrder: 4 },
+      { href: "/contribute/", label: "貢獻", icon: "gift" },
       { href: "/account/", label: "登入／帳號", icon: "user", desktop: true, desktopOrder: 5, account: true }
     ];
     // 桌機側欄：依序插在「更多」前面
@@ -670,11 +670,16 @@
           return '<a class="agd-ev' + (sc ? " ev-" + sc : "") + '" href="/event/' + e.id + '/">' +
             '<span class="agd-when">' + (d.getMonth() + 1) + "/" + d.getDate() + "</span>" +
             '<span class="agd-main"><span class="agd-title">' + esc(e.title) + "</span>" +
-            (e.venue ? '<span class="agd-meta">' + esc(e.venue) + "</span>" : "") + "</span></a>";
+            '<span class="agd-meta">' + schoolTag(sc) + esc(e.venue || "") + "</span></span></a>";
         }).join("") + "</div>";
       }
       html += '<a class="sr-more" href="/events/?q=' + encodeURIComponent(q) + '">在活動總覽搜尋「' + esc(q) + '」→</a>';
-      if (!orgs.length && !evs.length) html = '<p class="empty">沒有符合的社團或活動。</p>' + html;
+      if (!orgs.length && !evs.length) {
+        html = '<div class="empty-state"><p class="empty-state-title">找不到「' + esc(q) + '」</p>' +
+          '<p class="empty-state-body">換個說法試試，例如社團簡稱、活動類型或地點；活動總覽也會一起比對說明文字。</p>' +
+          '<div class="empty-state-actions"><a class="btn btn-primary" href="/events/?time=all&q=' + encodeURIComponent(q) + '">在活動總覽裡找</a>' +
+          '<a class="btn" href="/submit/">回報漏掉的活動</a></div></div>';
+      }
       body.innerHTML = html;
     }
     function close() {
@@ -740,6 +745,10 @@
 
   var listEl = document.getElementById("event-list");
   var calEl = document.getElementById("cal-months");
+  window.chumeiEventActive = function (e) { return eventHasNotEnded(e); };
+  initKeptForms();
+  initDetailTiming();
+  initSoon();
   initStories();
   initSources();
   initFeed();
@@ -748,14 +757,27 @@
   var eventStatus = dataStatus(document.querySelector("main .filters") || listEl || calEl, "活動資料", {
     fallback: "下方是稍早整理的版本，篩選與搜尋要等資料載入後才能使用。"
   });
+  // 桌機月曆：伺服器先畫的是議程列表；載入中改放同尺寸的月曆骨架，失敗時才露出議程
+  var calSkeleton = null;
+  if (calEl && window.innerWidth > 700) {
+    calSkeleton = document.createElement("div");
+    calSkeleton.className = "cal-skeleton";
+    calSkeleton.setAttribute("aria-hidden", "true");
+    calSkeleton.innerHTML = new Array(36).join("<span></span>");
+    calEl.parentNode.insertBefore(calSkeleton, calEl);
+    calEl.hidden = true;
+  }
+  function endSkeleton() { if (calSkeleton) { calSkeleton.remove(); calEl.hidden = false; calSkeleton = null; } }
   loadEventIndex()
     .then(function (bundle) {
+      endSkeleton();
       eventStatus.done();
       if (listEl) initList(bundle);
       if (calEl) initCalendar(bundle);
     })
     .catch(function (err) {
       console.error("chumei init failed:", err);
+      endSkeleton();
       eventStatus.fail(err);
       var el = listEl || calEl;
       // SSR 已預渲染預設檢視；抓不到 events.json 就留著靜態內容
@@ -828,6 +850,7 @@
       posts.forEach(function (p) { p.events.forEach(function (e) { feedCats[e.category || "其他"] = 1; }); });
       var CAT_OPTS = [["all", "全部類型"]].concat(Object.keys(feedCats).sort().map(function (k) { return [k, k]; }));
 
+      filterSheet(document.querySelector(".feed-tabs-row .feed-filters")).done("看貼文");
       chips("pf-kind", KIND_OPTS, "kind");
       chips("pf-follow", FOLLOW_OPTS, "follow");
       chips("pf-school", SCHOOL_OPTS, "school");
@@ -945,6 +968,15 @@
         return '<a class="feed-plat" href="' + esc(p.profile_url) + '" target="_blank" rel="noopener" title="' + label + '" aria-label="' + label + '">' + icon + "</a>";
       }
 
+      // 貼文第一行夠短時當標題；和活動卡同名時不重複（build_site.py feed_text_html 同構）
+      function feedTextHtml(p) {
+        var text = p.text || "", cut = text.indexOf("\n");
+        var lead = (cut < 0 ? text : text.slice(0, cut)).trim(), rest = cut < 0 ? "" : text.slice(cut + 1).trim();
+        if (!rest || lead.length <= 2 || lead.length > 44) return esc(text);
+        if (p.events[0] && lead === (p.events[0].title || "").trim()) return esc(rest);
+        return '<strong class="feed-lead">' + esc(lead) + "</strong>" + esc(rest);
+      }
+
       function row(p) {
         var avatar = p.avatar
           ? '<img class="feed-avatar" src="' + esc(p.avatar) + '" alt="">'
@@ -973,7 +1005,7 @@
           var size = item.width && item.height ? ' width="' + Number(item.width) + '" height="' + Number(item.height) + '"' : "";
           return '<img class="post-attachment" src="' + url + '" alt="貼文圖片"' + size + ' loading="lazy" decoding="async">';
         }).join("");
-        var body = (p.text ? '<p class="feed-text' + (longText ? " is-long" : "") + '">' + esc(p.text) + "</p>" : "") +
+        var body = (p.text ? '<p class="feed-text' + (longText ? " is-long" : "") + '">' + feedTextHtml(p) + "</p>" : "") +
           (longText ? '<button class="feed-text-toggle" type="button">顯示全文</button>' : "") +
           (mediaHtml ? '<div class="post-media">' + mediaHtml + '</div>' :
             (p.image ? '<img class="feed-img" src="' + esc(p.image) + '" alt=""' +
@@ -1111,7 +1143,7 @@
         };
       }
       function colFilterActive(c) {
-        return c.t === "feed" && (c.kind === "events" || c.follow === "on" || c.school !== "all" || c.platform !== "all" || c.cat !== "all" || c.org !== "all" || !!c.q);
+        return c.t === "feed" && (c.kind === "events" || c.follow === "on" || c.platform !== "all" || c.cat !== "all" || c.org !== "all" || !!c.q);
       }
       function menuRow(label, key, opts, cur) {
         return '<div class="filter-row"><span class="label">' + label + '</span><span class="fgroup">' +
@@ -1183,7 +1215,7 @@
             out += '<span class="agd-date">' + day + "（" + "日一二三四五六"[d.getDay()] + "）" + tag + "</span>";
           }
           var school = /nthu/.test(e.campus || "") ? "nthu" : /nycu|yangming/.test(e.campus || "") ? "nycu" : "";
-          var when = e.all_day ? "全天" : String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+          var when = clockLabel(e);
           var meta = [(labels.campus || {})[e.campus] || "", e.venue || "", e.category || ""].filter(Boolean).join(" ・ ");
           out += '<a class="agd-ev' + (school ? " ev-" + school : "") + '" data-id="' + esc(e.id) + '" href="/event/' + e.id + '/">' +
             '<span class="agd-when">' + esc(when) + '</span><span class="agd-main">' +
@@ -1841,6 +1873,7 @@
         var emptyHtml = state.follow === "on" && !(window.chumeiFollow && window.chumeiFollow.following().length)
           ? emptyState("你還沒有追蹤任何單位", "在名錄或活動頁按「追蹤」，之後就能在這裡只看你追蹤的單位，也能讓推播和訂閱只通知它們。", "/source/", "瀏覽全部單位")
           : emptyState("沒有符合條件的單位", "換個關鍵字，或減少篩選條件再試一次。若你知道某個單位的公開帳號，也可以回報給竹梅。", "/source/", "清除篩選");
+        document.querySelector("main > .filters").classList.toggle("no-match", !list.length);
         table.innerHTML = list.length ? headHtml() + list.slice(0, sourceLimit).map(row).join("") : emptyHtml;
         if (filterToggle) filterToggle.update();
         var qs = new URLSearchParams();
@@ -1873,6 +1906,106 @@
       if (fallback) { fallback.insertAdjacentHTML("beforebegin", fallback.textContent); fallback.remove(); }
       if (!table.firstElementChild) table.innerHTML = '<p class="empty">名錄載入失敗。</p>';
     });
+  }
+
+  // 篩選面板：手機是底部面板、桌機是浮層；都有「看 N 場」收尾，改了條件立刻知道剩多少
+  function filterSheet(details, onClear) {
+    var panel = details && details.querySelector(".feed-filters-panel");
+    if (!panel) return { done: function () {} };
+    var summary = details.querySelector("summary");
+    var head = document.createElement("div"), foot = document.createElement("div"), backdrop = document.createElement("div");
+    head.className = "sheet-head";
+    head.innerHTML = '<strong>篩選</strong><button type="button" class="sheet-close" aria-label="關閉篩選"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';
+    foot.className = "sheet-foot";
+    foot.innerHTML = (onClear ? '<button type="button" class="btn sheet-clear">清除條件</button>' : "") + '<button type="button" class="btn btn-primary sheet-done">看結果</button>';
+    backdrop.className = "sheet-backdrop";
+    panel.insertBefore(head, panel.firstChild); panel.appendChild(foot);
+    details.insertBefore(backdrop, panel);
+    function close() { details.open = false; summary.focus({ preventScroll: true }); }
+    head.querySelector("button").addEventListener("click", close);
+    foot.querySelector(".sheet-done").addEventListener("click", close);
+    backdrop.addEventListener("click", close);
+    if (onClear) foot.querySelector(".sheet-clear").addEventListener("click", onClear);
+    // 手機上面板蓋住整頁：焦點留在面板內。Escape 不論焦點在哪都能關，關閉後回到「更多篩選」
+    var modal = window.matchMedia("(max-width: 700px)");
+    document.addEventListener("keydown", function (event) {
+      if (!details.open || document.querySelector(".search-ov")) return;
+      if (event.key === "Escape") { event.preventDefault(); close(); }
+      else if (modal.matches) keepDialogFocus(panel, event);
+    });
+    details.addEventListener("toggle", function () {
+      document.body.classList.toggle("sheet-open", details.open);
+      if (!details.open || !modal.matches) { panel.removeAttribute("role"); panel.removeAttribute("aria-modal"); return; }
+      panel.setAttribute("role", "dialog");
+      panel.setAttribute("aria-modal", "true");
+      panel.setAttribute("aria-label", "篩選");
+      if (!panel.contains(document.activeElement)) head.querySelector("button").focus({ preventScroll: true });
+    });
+    return { done: function (text) { foot.querySelector(".sheet-done").textContent = text; } };
+  }
+
+  // 表單送出後若被退回，把剛才輸入的內容放回去（只存在這個分頁）；游標移到出錯的欄位
+  function initKeptForms() { document.querySelectorAll("form[data-keep]").forEach(function (form) {
+    var key = "chumei-form-" + form.dataset.keep, bad = form.querySelector('[aria-invalid="true"]');
+    try {
+      var kept = JSON.parse(sessionStorage.getItem(key) || "null");
+      sessionStorage.removeItem(key);
+      if (bad && kept) Object.keys(kept).forEach(function (name) {
+        var field = form.elements[name];
+        if (!field) return;
+        if (field.type === "checkbox") field.checked = !!kept[name];  // 公開設定要跟著保留，不然會悄悄變回原值
+        else field.value = kept[name];
+      });
+    } catch (e) {}
+    // 網址帶著 #submit 時瀏覽器會在載入後重設焦點，等它做完再移
+    if (bad) window.addEventListener("load", function () { setTimeout(function () { bad.focus(); }, 0); });
+    form.addEventListener("submit", function () {
+      var values = {};
+      form.querySelectorAll('input[type="text"], input[type="url"], input:not([type]), input[type="checkbox"]').forEach(function (input) { values[input.name] = input.type === "checkbox" ? input.checked : input.value; });
+      try { sessionStorage.setItem(key, JSON.stringify(values)); } catch (e) {}
+    });
+  }); }
+
+  // ---- 首頁「接下來的活動」：伺服器先畫好，這裡拿掉已結束的、把日期換成今天／明天 ----
+  function initSoon() {
+    var soon = document.getElementById("home-soon");
+    if (!soon) return;
+    var shown = 0;
+    soon.querySelectorAll(".soon-card").forEach(function (card) {
+      var e = { start_at: card.dataset.start, end_at: card.dataset.end, all_day: card.dataset.allDay === "1" };
+      if (!eventHasNotEnded(e) || shown >= 8) { card.remove(); return; }
+      shown++;
+      var d = new Date(e.start_at), n = daysFromToday(d), day = card.querySelector(".soon-day");
+      if (day) day.textContent = d <= new Date() && ongoingLabel(e) ? "進行中" : n === 0 ? "今天" : n === 1 ? "明天" : monthDay(d);
+    });
+    if (!shown) soon.hidden = true;
+  }
+
+  // ---- 活動頁：距離現在多久；結束後說明狀態，報名不再是主要按鈕 ----
+  function initDetailTiming() {
+    document.querySelectorAll(".detail-more [data-start]").forEach(function (link) {
+      if (!eventHasNotEnded({ start_at: link.dataset.start, end_at: link.dataset.end, all_day: link.dataset.allDay === "1" })) link.querySelector(".org-ev-date").insertAdjacentHTML("beforeend", ' <span class="ended-tag">已結束</span>');
+    });
+    var detail = document.querySelector(".detail[data-start]");
+    var when = detail && detail.querySelector(".meta-row dd");
+    if (!when) return;
+    var e = { start_at: detail.dataset.start, end_at: detail.dataset.end, all_day: detail.dataset.allDay === "1" };
+    var start = new Date(e.start_at);
+    if (isNaN(start.getTime())) return;
+    var days = daysFromToday(start), ended = !eventHasNotEnded(e), label;
+    if (ended) label = "已結束";
+    else if (start <= new Date() && ongoingLabel(e)) label = "進行中";
+    else label = days === 0 ? "今天" : days === 1 ? "明天" : days + " 天後";
+    when.insertAdjacentHTML("beforeend", ' <span class="when-badge' + (ended ? " is-ended" : days <= 1 ? " is-near" : "") + '">' + label + "</span>");
+    if (!ended) return;
+    detail.classList.add("is-ended");
+    var register = detail.querySelector(".detail-register");
+    if (register) { register.classList.remove("btn-primary"); register.textContent = "查看活動頁"; }
+    // 結束後不再邀請加入行程；已標記「我會去」的人仍看得到、也能移除
+    var calendarLink = detail.querySelector(".detail-gcal");
+    if (calendarLink) calendarLink.remove();
+    var actions = detail.querySelector(".actions");
+    if (actions) actions.insertAdjacentHTML("beforebegin", '<p class="ended-note">這場活動已經結束。<a href="/events/">看接下來的活動 →</a></p>');
   }
 
   // ---- IG 限時動態（首頁圓圈列＋動態牆＋燈箱） ----
@@ -2241,7 +2374,11 @@
       })
       .catch(function () {
         storyShare.failed = true;
-        if (wall) wall.innerHTML = '<p class="empty">限時動態載入失敗，請重新整理再試。</p>';
+        if (wall) {
+          wall.innerHTML = '<div class="data-status is-error" role="alert"><div class="data-status-text"><strong>限時動態暫時載入不了</strong>' +
+            '<span>可能是網路不穩或伺服器忙碌，稍等一下再試。</span></div><button type="button" class="btn data-retry">重新載入</button></div>';
+          wall.querySelector(".data-retry").addEventListener("click", function () { location.reload(); });
+        }
         notifyStoryColumns();
       });
   }
@@ -2269,7 +2406,7 @@
       }
       var ong = ongoingLabel(e);
       if (ong) return base + (t ? " " + t : "") + "・" + ong;
-      return t ? base + " " + t : base + "・全天";
+      return t ? base + " " + t : base;
     }
     root.addEventListener("mouseover", function (ev) {
       var a = ev.target.closest(selector);
@@ -2349,6 +2486,46 @@
     return Number(s[1]) + "/" + Number(s[2]) + "–" + Number(en[1]) + "/" + Number(en[2]);
   }
 
+  // 有場地名稱時不再冠上「其他地點」，場地已含校區名時也不重複（build_site.py place_label 同構）
+  function placeLabel(e, labels) {
+    var campus = (e.campus && labels.campus[e.campus]) || "", venue = (e.venue || "").trim();
+    if (venue && (e.campus === "other" || venue.indexOf(campus) === 0)) return venue;
+    return [campus, venue].filter(Boolean).join(" ");
+  }
+  // 校別一律寫字，色條只是輔助（build_site.py school_tag 同構）
+  function schoolTag(school) {
+    var name = { nthu: "清大", nycu: "陽明交大", both: "兩校", external: "校外" }[school];
+    return name ? '<span class="sch sch-' + esc(school) + '">' + name + "</span>" : "";
+  }
+  function monthDay(d) { return (d.getMonth() + 1) + "/" + d.getDate() + "（" + "日一二三四五六"[d.getDay()] + "）"; }
+  function clock(d) { return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); }
+  // 只公告日期的活動（資料是整天或 00:00）寫「未註明時間」，不寫成半夜開始，也不猜是全天
+  function clockLabel(e) {
+    var d = new Date(e.start_at);
+    return e.all_day || (d.getHours() === 0 && d.getMinutes() === 0) ? "未註明時間" : clock(d);
+  }
+  function daysFromToday(d) {
+    var a = new Date(), b = new Date(d);
+    a.setHours(0, 0, 0, 0); b.setHours(0, 0, 0, 0);
+    return Math.round((b - a) / 864e5);
+  }
+  // 定時活動依日期分組；已開始且還沒結束的跨日活動歸在「進行中」，排在最前面
+  function dayGroups(events) {
+    var groups = {}, order = [];
+    events.forEach(function (e) {
+      var d = new Date(e.start_at), n = daysFromToday(d), key = n < 0 && ongoingLabel(e) ? "ongoing" : String(n);
+      if (!groups[key]) {
+        var near = n === 0 ? "今天" : n === 1 ? "明天" : "";
+        groups[key] = { kind: key === "ongoing" ? "ongoing" : "day", events: [],
+          title: key === "ongoing" ? "<strong>進行中</strong>" : near ? "<strong>" + near + "</strong> " + monthDay(d) : "<strong>" + monthDay(d) + "</strong>" };
+        order.push(key);
+      }
+      groups[key].events.push(e);
+    });
+    order.sort(function (a, b) { return (a === "ongoing" ? -Infinity : Number(a)) < (b === "ongoing" ? -Infinity : Number(b)) ? -1 : 1; });
+    return order.map(function (key) { return groups[key]; });
+  }
+
   // 活動列表依「下一個關鍵時間」排序：尚未開始看開始時間，進行中看截止時間。
   function eventSortTime(e, now) {
     var starts = new Date(e.start_at).getTime();
@@ -2364,10 +2541,16 @@
   // ---- 活動河道 ----
   function initList(bundle) {
     var labels = bundle.labels;
-    var state = { sort: "time", time: "7d", going: "all", follow: "all", school: "all", campus: "all", cat: "all", org: "all", reg: "all", fee: "all", q: "" };
+    var state = { sort: "time", time: "7d", going: "all", follow: "all", school: "all", campus: "all", cat: "all", org: "all", reg: "all", fee: "all", q: "", from: "", to: "" };
     function followedOrg(id) { return !!(id && window.chumeiFollow && window.chumeiFollow.isFollowed(id)); }
 
     var params = new URLSearchParams(location.search);
+    // from／to：指定起訖日（Bot 的「下週」「這週末」連結用），優先於時間選項
+    ["from", "to"].forEach(function (k) { if (/^\d{4}-\d{2}-\d{2}$/.test(params.get(k) || "")) state[k] = params.get(k); });
+    function rangeLabel() {
+      function short(day) { var p = day.split("-"); return Number(p[1]) + "/" + Number(p[2]); }
+      return !state.from && !state.to ? "" : state.from === state.to ? short(state.from) : (state.from ? short(state.from) : "") + "–" + (state.to ? short(state.to) : "");
+    }
     ["time", "going", "follow", "school", "campus", "cat", "org", "reg", "fee", "q"].forEach(function (k) {
       if (params.get(k)) state[k] = params.get(k);
     });
@@ -2387,10 +2570,14 @@
     var MORE_KEYS = ["going", "follow", "school", "campus", "cat", "org", "reg", "fee"];
     function renderActive() {
       var on = MORE_KEYS.filter(function (k) { return state[k] && state[k] !== "all"; });
+      if (rangeLabel()) on.unshift("range");
+      // 桌機上方捷徑已亮起並可直接取消的條件，不重複列一次；手機的捷徑列會橫向捲出畫面，仍要列出
+      var shownAbove = document.body.classList.contains("events-compact") ? [] : hubLinks.map(function (link) { return HUB_FILTER[link.getAttribute("href")]; }).filter(function (rule) { return rule && state[rule[0]] === rule[1]; }).map(function (rule) { return rule[0]; });
+      on = on.filter(function (k) { return shownAbove.indexOf(k) < 0; });
       activeBar.hidden = !on.length;
       activeBar.innerHTML = on.length ? '<span class="active-filters-label">已選條件</span>' + on.map(function (k) {
         var group = chipGroups[k], opt = group && group.options.filter(function (o) { return o[0] === state[k]; })[0];
-        var text = opt ? opt[1] : state[k];
+        var text = k === "range" ? rangeLabel() : opt ? opt[1] : state[k];
         return '<button type="button" class="fchip active-filter" data-key="' + esc(k) + '" aria-label="移除條件：' + esc(text) + '">' +
           esc(text) + '<span aria-hidden="true" class="active-filter-x">×</span></button>';
       }).join("") + (on.length > 1 ? '<button type="button" class="filter-expand active-filters-clear">全部清除</button>' : "") : "";
@@ -2398,12 +2585,28 @@
     activeBar.addEventListener("click", function (event) {
       var chip = event.target.closest(".active-filter"), clear = event.target.closest(".active-filters-clear");
       if (!chip && !clear) return;
-      (clear ? MORE_KEYS : [chip.dataset.key]).forEach(function (k) {
-        state[k] = "all";
-        var group = chipGroups[k];
-        if (group) group.host.querySelectorAll(".fchip").forEach(function (x) { x.setAttribute("aria-pressed", String(x.dataset.value === "all")); });
+      clearKeys(clear ? MORE_KEYS.concat("range") : [chip.dataset.key]);
+    });
+    function clearKeys(keys) {
+      keys.forEach(function (k) {
+        if (k === "range") state.from = state.to = "";
+        else state[k] = "all";
       });
       render();
+    }
+    var sheet = filterSheet(moreFilters, function () { clearKeys(MORE_KEYS); });
+    // 標題下的三個入口：直接套用條件並標出已選；沒有 JS 時仍是各自的分類頁
+    var HUB_FILTER = { "/events/nthu/": ["school", "nthu"], "/events/nycu/": ["school", "nycu"], "/events/talks/": ["cat", "演講"] };
+    var hubLinks = Array.prototype.slice.call(document.querySelectorAll(".hero .feed-hub"));
+    hubLinks.forEach(function (link) {
+      var rule = HUB_FILTER[link.getAttribute("href")];
+      if (!rule) return;
+      link.addEventListener("click", function (event) {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.button) return;
+        event.preventDefault();
+        state[rule[0]] = state[rule[0]] === rule[1] ? "all" : rule[1];
+        render();
+      });
     });
 
     var cats = {};
@@ -2417,7 +2620,7 @@
     buildChips("f-sort", [["time", "時間"], ["going", "熱門"]], "sort");
     buildChips("f-time", [
       ["24h", "24 小時"], ["3d", "3 天"], ["7d", "7 天"], ["30d", "1 個月"],
-      ["upcoming", "未來全部"], ["all", "全部"]
+      ["upcoming", "未來全部"], ["all", "含已結束"]
     ], "time");
     buildChips("f-going", [["all", "全部活動"], ["on", "我會去"]], "going");
     buildChips("f-follow", [["all", "所有單位"], ["on", "已追蹤單位"]], "follow");
@@ -2449,6 +2652,7 @@
         b.setAttribute("aria-pressed", String(state[key] === opt[0]));
         b.addEventListener("click", function () {
           state[key] = opt[0];
+          if (key === "time") state.from = state.to = "";
           host.querySelectorAll(".fchip").forEach(function (x) {
             x.setAttribute("aria-pressed", String(x.dataset.value === opt[0]));
           });
@@ -2461,7 +2665,10 @@
     function matches(e, overrideKey, overrideValue) {
       function value(key) { return overrideKey === key ? overrideValue : state[key]; }
       var timeRange = value("time");
-      if (timeRange !== "all") {
+      if ((state.from || state.to) && overrideKey !== "time") {
+        var first = (e.start_at || "").slice(0, 10), last = (e.end_at || "").slice(0, 10) || first;
+        if ((state.to && first > state.to) || (state.from && last < state.from)) return false;
+      } else if (timeRange !== "all") {
         var starts = new Date(e.start_at);
         if (!eventHasNotEnded(e, rangeStart)) return false;
         if (timeRange !== "upcoming") {
@@ -2482,8 +2689,9 @@
       if (value("reg") !== "all" && e.reg !== value("reg")) return false;
       if (value("fee") !== "all" && e.fee !== value("fee")) return false;
       if (state.q) {
-        var hay = (e.title + " " + (e.summary || "") + " " + (e.organizer || "") + " " + (e.venue || "")).toLowerCase();
-        if (hay.indexOf(state.q.toLowerCase()) === -1) return false;
+        // 和查詢 Bot 同一套規則：以空白分開的每個詞都要出現，說明文字也算
+        var hay = [e.title, e.summary, e.description, e.organizer, e.venue].join(" ").toLowerCase();
+        if (!state.q.toLowerCase().split(/\s+/).every(function (term) { return hay.indexOf(term) >= 0; })) return false;
       }
       return true;
     }
@@ -2501,12 +2709,68 @@
           var button = group.buttons[opt[0]];
           if (!button) return;
           button.querySelector(".fchip-count").textContent = String(count);
+          button.classList.toggle("is-zero", !count);
           button.setAttribute("aria-label", opt[1] + "，" + count + " 場活動");
         });
       });
     }
 
-    // ---- 顯示模式：手機預設 compact 列表、桌機預設卡片；選擇記在 localStorage ----
+    // 手機：時間收成一個下拉、和三個捷徑排同一列；排序與檢視收進一個選單。
+    // 同組任務實測：第一場活動由 446px 提前到約 300px，只看清大仍是一下。
+    var timeSelect = null, viewSummary = null, quickRow = null, viewMenu = null;
+    var narrow = window.matchMedia("(max-width: 700px)");
+    var hubHome = document.querySelector(".hero .feed-hubs");
+    var viewToggle = document.querySelector(".results-section .section-head .view-toggle");
+    var sortToggle = document.querySelector(".results-section .section-head .sort-toggle");
+    function buildCompact() {
+      timeSelect = document.createElement("select");
+      timeSelect.className = "time-select";
+      timeSelect.setAttribute("aria-label", "時間範圍");
+      timeSelect.addEventListener("change", function () { chipGroups.time.buttons[timeSelect.value].click(); });
+      quickRow = document.createElement("div");
+      quickRow.className = "quick-row";
+      quickRow.appendChild(timeSelect);
+      viewMenu = document.createElement("details");
+      viewMenu.className = "btn-menu view-menu";
+      viewMenu.innerHTML = '<summary class="btn"></summary><div class="btn-menu-list"></div>';
+      viewSummary = viewMenu.querySelector("summary");
+      viewMenu.addEventListener("click", function (event) { if (event.target.closest(".fchip")) viewMenu.open = false; });
+      document.addEventListener("click", function (event) { if (!viewMenu.contains(event.target)) viewMenu.open = false; });
+    }
+    // 旋轉手機或縮放視窗時，同一組控制項在兩種排法之間搬動，不重建、不遺失狀態
+    function applyWidth() {
+      if (!chipGroups.time || !viewToggle || !sortToggle) return;
+      var head = document.querySelector(".results-section:not(#map-view) .section-head");
+      if (narrow.matches) {
+        if (!quickRow) buildCompact();
+        hubLinks.forEach(function (link) { quickRow.appendChild(link); });
+        var timeRow = document.querySelector(".filter-row-time");
+        timeRow.parentNode.insertBefore(quickRow, timeRow);
+        viewMenu.lastChild.appendChild(sortToggle);
+        viewMenu.lastChild.appendChild(viewToggle);
+        head.appendChild(viewMenu);
+      } else if (quickRow) {
+        hubLinks.forEach(function (link) { hubHome.appendChild(link); });
+        head.appendChild(sortToggle);
+        head.appendChild(viewToggle);
+        quickRow.remove();
+        viewMenu.remove();
+      }
+      if (hubHome) hubHome.hidden = narrow.matches;
+      document.body.classList.toggle("events-compact", narrow.matches);
+    }
+    applyWidth();
+    narrow.addEventListener("change", function () { applyWidth(); render(); });
+    function syncCompact() {
+      if (!timeSelect) return;
+      timeSelect.innerHTML = (rangeLabel() ? '<option value="" selected>' + rangeLabel() + "</option>" : "") + chipGroups.time.options.map(function (o) {
+        var n = chipGroups.time.buttons[o[0]].querySelector(".fchip-count").textContent;
+        return '<option value="' + o[0] + '"' + (!rangeLabel() && state.time === o[0] ? " selected" : "") + ">" + (/^\d/.test(o[1]) ? "未來 " : "") + o[1] + (n ? "（" + n + "）" : "") + "</option>";
+      }).join("");
+      viewSummary.textContent = (state.sort === "going" ? "熱門" : "時間") + "・" + (displayMode === "list" ? "列表" : "卡片");
+    }
+
+    // ---- 顯示模式：預設列表，可切換卡片；選擇記在 localStorage ----
     var displayMode = (function () {
       var p = params.get("mode");
       if (p === "list" || p === "cards") return p;
@@ -2514,7 +2778,7 @@
         var s = localStorage.getItem("chumei-mode");
         if (s === "list" || s === "cards") return s;
       } catch (e) {}
-      return window.innerWidth <= 700 ? "list" : "cards";
+      return "list";  // 與伺服器先畫好的列表相同，載入完成時不跳版
     })();
     var modeBtns = { list: document.getElementById("mode-list"), cards: document.getElementById("mode-cards") };
     function syncModeBtns() {
@@ -2532,12 +2796,17 @@
     });
     syncModeBtns();
 
-    function listRow(e) {
+    // group：日期已寫在分組標題時（"day"）只留時刻，「進行中」只寫到哪天結束
+    function whenLabel(e, group) {
       var d = new Date(e.start_at);
-      var wd = "日一二三四五六"[d.getDay()];
-      var when = (isPeriodEvent(e) ? periodLabel(e) : ongoingLabel(e)) || ((d.getMonth() + 1) + "/" + d.getDate() + "（" + wd + "）" +
-        (e.all_day ? "" : " " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0")));
-      var where = [e.campus ? labels.campus[e.campus] : null, e.venue].filter(Boolean).join(" ");
+      if (group === "day") return clockLabel(e) + (ongoingLabel(e) ? "・進行中" : "");
+      if (group === "ongoing") return "至 " + monthDay(new Date(e.end_at));
+      return (isPeriodEvent(e) ? periodLabel(e) : ongoingLabel(e)) || monthDay(d) + (e.all_day ? "" : " " + clock(d));
+    }
+
+    function listRow(e, group) {
+      var when = whenLabel(e, group);
+      var where = placeLabel(e, labels);
       var thumb = e.poster_image
         ? '<img class="evr-thumb" src="' + esc(e.poster_image) + '" alt="" loading="lazy">'
         : '<span class="evr-thumb evr-thumb-txt np-' + esc(e.school === "nthu" ? "nthu" : e.school === "nycu" ? "nycu" : "other") + '">' +
@@ -2552,13 +2821,23 @@
       return '<div class="ev-row-wrap">' + rowGoing + rowHeart + '<a class="ev-row ev-row-' + esc(e.school) + '" href="/event/' + e.id + '/">' + thumb +
         '<span class="evr-main"><span class="evr-when"><span class="evr-date">' + esc(when) + "</span>" +
         (e.reg === "required" ? '<span class="chip chip-reg-req">需報名</span>' : e.reg === "free" ? '<span class="chip chip-reg-free">自由入場</span>' : "") +
-        (e.fee === "free" ? '<span class="chip chip-fee-free">免費</span>' : e.fee === "paid" ? '<span class="chip chip-fee-paid">$</span>' : "") +
+        (e.fee === "free" ? '<span class="chip chip-fee-free">免費</span>' : e.fee === "paid" ? '<span class="chip chip-fee-paid">付費</span>' : "") +
         (e.extraction && e.extraction.needs_review ? '<span class="chip chip-review">待確認</span>' : "") +
         '</span><span class="evr-title">' + esc(e.title) + "</span>" +
-        '<span class="evr-meta">' + esc([where, e.organizer].filter(Boolean).join("｜")) + "</span></span></a></div>";
+        (where ? '<span class="evr-meta">' + esc(where) + "</span>" : "") +
+        '<span class="evr-org">' + schoolTag(e.school) + esc(e.organizer || "") + "</span></span></a></div>";
     }
 
-    function card(e) {
+    var META_ICON = {
+      time: '<path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/><path d="M12 7v5l3 3"/>',
+      place: '<path d="M9 11a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M17.657 16.657l-4.243 4.243a2 2 0 0 1 -2.827 0l-4.244 -4.243a8 8 0 1 1 11.314 0z"/>',
+      host: '<path d="M9 7m-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0"/><path d="M3 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/><path d="M21 21v-2a4 4 0 0 0 -3 -3.85"/>'
+    };
+    function metaLine(kind, label, text) {
+      return text ? '<p class="card-meta card-meta-' + kind + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+        META_ICON[kind] + '</svg><span class="sr-only">' + label + "：</span><span>" + esc(text) + "</span></p>" : "";
+    }
+    function card(e, group) {
       var d = new Date(e.start_at);
       var cover = e.cover_image || e.poster_image || "/assets/fallback/event-cover.webp";
       var media = e.image_kind !== "illustration" && e.poster_image
@@ -2574,10 +2853,11 @@
           '<div class="event-cover-content"><span class="event-cover-kicker">竹梅活動</span>' +
           '<strong>' + esc(e.category || "其他") + '</strong><span class="event-cover-note">示意封面</span></div></div>';
       var ongoing = ongoingLabel(e);
-      var when = (isPeriodEvent(e) ? periodLabel(e) : ongoing) || ((d.getMonth() + 1) + "/" + d.getDate() + (e.all_day ? "" : " " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0")));
+      var when = whenLabel(e, group);
       var bd = ongoing ? new Date(e.end_at) : d;
-      var badge = '<div class="date-badge"><span class="m">' + (ongoing ? "至" : "") + (bd.getMonth() + 1) + '月</span><span class="d">' + bd.getDate() + "</span></div>";
-      var where = [e.campus ? bundle.labels.campus[e.campus] : null, e.venue].filter(Boolean).join(" ");
+      // 分組標題已寫日期時，海報上不再疊一張日期牌
+      var badge = group ? "" : '<div class="date-badge"><span class="m">' + (ongoing ? "至" : "") + (bd.getMonth() + 1) + '月</span><span class="d">' + bd.getDate() + "</span></div>";
+      var where = placeLabel(e, labels);
       var heart = e.org_id
         ? '<button class="heart-btn heart-btn-label card-heart" data-org-id="' + e.org_id + '" data-org-name="' + esc(e.org_name || e.organizer || "") + '" aria-pressed="false" aria-label="追蹤主辦：' + esc(e.org_name || e.organizer || "") + '" title="追蹤主辦：' + esc(e.org_name || e.organizer || "") + '">' +
           '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 5a2 2 0 1 1 4 0a7 7 0 0 1 4 6v3a4 4 0 0 0 2 3h-16a4 4 0 0 0 2 -3v-3a7 7 0 0 1 4 -6"/><path d="M9 17v1a3 3 0 0 0 6 0v-1"/></svg><span class="hb-follow">追蹤主辦</span><span class="hb-following">追蹤中</span></button>'
@@ -2600,8 +2880,7 @@
           : e.reg === "free" ? '<span class="chip chip-reg-free">自由入場</span>' : "") +
         "</p>" +
         '<h2 class="card-title">' + esc(e.title) + "</h2>" +
-        '<p class="card-meta">' + esc(when) + (where ? "｜" + esc(where) : "") + "</p>" +
-        '<p class="card-meta">' + esc(e.organizer || "") + "</p>" +
+        metaLine("time", "時間", when) + metaLine("place", "地點", where) + metaLine("host", "主辦", e.organizer) +
         "</div></a><div class=\"card-actions\">" + going + heart + "</div></div>";
     }
 
@@ -2804,20 +3083,57 @@
       });
       return qs.toString() ? "?" + qs.toString() : location.pathname;
     }
+    // 把目前條件帶去自訂訂閱；只帶訂閱支援的欄位
+    var CAT_SLUG = { "演講": "talk", "工作坊": "workshop", "表演": "show", "展覽": "expo", "比賽": "contest", "營隊": "camp", "徵才": "recruit", "市集": "market", "運動": "sport", "聚會": "social", "其他": "other" };
+    var subscribeLink = document.createElement("a");
+    subscribeLink.className = "subscribe-filter";
+    subscribeLink.textContent = "訂閱這些條件 →";
+    function syncSubscribe() {
+      var qs = new URLSearchParams();
+      if (state.school === "nthu" || state.school === "nycu") qs.set("school", state.school);
+      if (CAT_SLUG[state.cat]) qs.set("categories", CAT_SLUG[state.cat]);
+      if (state.campus !== "all") qs.set("campuses", state.campus);
+      if (state.org !== "all") qs.set("organizers", state.org);
+      var left = [state.q && "搜尋字", state.reg !== "all" && "報名", state.fee !== "all" && "費用", state.follow === "on" && "追蹤", state.going === "on" && "我會去",
+        state.school === "both" && "兩校聯合"].filter(Boolean);
+      subscribeLink.textContent = left.length ? "訂閱這些條件（不含" + left.join("、") + "）→" : "訂閱這些條件 →";
+      subscribeLink.hidden = !qs.toString();
+      subscribeLink.href = "/subscribe/?" + qs.toString() + "#custom";
+    }
+    if (activeBar.parentNode) activeBar.parentNode.appendChild(subscribeLink);
     function syncUrl(resultCount) {
+      syncSubscribe();
       history.replaceState(null, "", stateUrl());
       pageSEO.refresh(resultCount + " 場活動符合條件。");
     }
     // 有搜尋字串時，最可能的下一步是換關鍵字或清除搜尋，而不是改時間。
     function noResults() {
+      if (!bundle.events.length) {
+        return '<div class="empty-state"><p class="empty-state-title">目前沒有收錄到活動</p>' +
+          '<p class="empty-state-body">不是你的篩選條件造成的。可能是新的公告還沒整理進來，也可能是資料更新中斷。</p>' +
+          '<div class="empty-state-actions"><a class="btn btn-primary" href="/status/">看資料更新狀態</a><a class="btn" href="/submit/">回報活動</a></div></div>';
+      }
+      var wider = location.pathname + stateUrl({ time: "upcoming", from: "", to: "" });
+      if (!state.q && state.going === "on" && window.chumeiGoing && window.chumeiGoing.any()) {
+        return emptyState("這段時間沒有你要去的活動", "你有標記「我會去」的活動，但不在目前的時間或條件裡。", wider, "看未來全部");
+      }
+      if (!state.q && state.follow === "on" && !(window.chumeiFollow && window.chumeiFollow.following().length)) {
+        return emptyState("還沒有追蹤任何單位", "在活動或單位頁按「追蹤主辦」，這裡就只列出它們的活動。", "/source/", "找單位追蹤");
+      }
+      if (!state.q && state.going === "on") {
+        return emptyState("還沒有加入「我會去」的活動", "在活動上按「我會去」，它會收在這裡，前一天也能收到提醒。", "/events/", "看接下來的活動");
+      }
+      if (!state.q && state.follow === "on") {
+        return emptyState("追蹤的單位最近沒有活動", "可以把時間放寬，或多追蹤幾個單位。", wider, "看未來全部");
+      }
       if (!state.q) {
-        return emptyState("沒有符合條件的活動", "試著放寬篩選，或把時間改成「全部」，也會列出已經結束的活動。", "/events/?time=all", "看全部時間的活動");
+        return emptyState("沒有符合條件的活動", "試著放寬篩選，或把時間改成「含已結束」，也會列出已經結束的活動。", "/events/?time=all", "看全部時間的活動");
       }
       var clear = stateUrl({ q: "" });
       return '<div class="empty-state"><p class="empty-state-title">找不到符合「' + esc(state.q) + '」的活動</p>' +
         '<p class="empty-state-body">換個關鍵字試試，或清除搜尋、看目前條件下的所有活動。</p>' +
         '<div class="empty-state-actions"><a class="btn btn-primary" href="' + esc(clear.charAt(0) === "?" ? location.pathname + clear : clear) + '">清除搜尋</a>' +
-        (state.time !== "all" ? '<a class="btn" href="' + esc(location.pathname + stateUrl({ time: "all" })) + '">在已結束的活動裡找</a>' : "") +
+        (state.time !== "all" ? '<a class="btn" href="' + esc(location.pathname + stateUrl({ time: "all", from: "", to: "" })) + '">在已結束的活動裡找</a>' : "") +
         "</div></div>";
     }
 
@@ -2826,7 +3142,7 @@
     });
     var archiveLoading = false;
     function render() {
-      if (state.time === "all" && bundle.archive_url) {
+      if ((state.time === "all" || (state.from && bundle.coverage_start && state.from < bundle.coverage_start)) && bundle.archive_url) {
         if (archiveLoading) return;
         archiveLoading = true;
         var status = archiveStatus(listEl, render, false);
@@ -2856,19 +3172,37 @@
             String(a.title || "").localeCompare(String(b.title || ""), "zh-Hant");
         });
       }
-      document.getElementById("count").textContent = list.length + " 場活動";
+      document.getElementById("count").textContent = "符合條件的活動共 " + list.length + " 場。";
       var listCount = document.getElementById("list-count");
-      if (listCount) listCount.textContent = list.length + " 場";
+      var periodCount = list.filter(isPeriodEvent).length;
+      if (listCount) listCount.innerHTML = list.length + " 場" + (periodCount && periodCount < list.length ? '<a href="#period-events">含 ' + periodCount + " 場期間活動 ↓</a>" : "");
       listEl.className = displayMode === "list" ? "event-rows" : "grid";
       listEl.innerHTML = list.length
         ? [["定時活動", list.filter(function (e) { return !isPeriodEvent(e); })],
            ["期間活動", list.filter(isPeriodEvent)]].map(function (group) {
-            return group[1].length ? '<h2 class="event-section-title">' + group[0] + ' · ' + group[1].length + ' 場</h2>' +
-              group[1].map(displayMode === "list" ? listRow : card).join("") : "";
+            if (!group[1].length) return "";
+            var item = displayMode === "list" ? listRow : card;
+            var byDay = group[0] === "定時活動" && state.sort === "time" && state.time !== "all";
+            return '<h2 class="event-section-title"' + (group[0] === "期間活動" ? ' id="period-events"' : "") + ">" + group[0] + ' · ' + group[1].length + " 場</h2>" +
+              (byDay ? dayGroups(group[1]).map(function (g) {
+                return '<h3 class="event-day">' + g.title + "<span>" + g.events.length + " 場</span></h3>" +
+                  g.events.map(function (e) { return item(e, g.kind); }).join("");
+              }) : group[1].map(function (e) { return item(e); })).join("");
           }).join("")
         : noResults();
       updateChipCounts();
+      syncCompact();
       if (moreFilters) moreFilters.classList.toggle("fon", moreActive());
+      Object.keys(chipGroups).forEach(function (key) {
+        chipGroups[key].host.querySelectorAll(".fchip").forEach(function (x) {
+          x.setAttribute("aria-pressed", String(x.dataset.value === state[key] && !(key === "time" && rangeLabel())));
+        });
+      });
+      hubLinks.forEach(function (link) {
+        var rule = HUB_FILTER[link.getAttribute("href")];
+        if (rule && state[rule[0]] === rule[1]) link.setAttribute("aria-current", "true"); else link.removeAttribute("aria-current");
+      });
+      sheet.done(list.length ? "看 " + list.length + " 場活動" : "沒有符合的活動");
       renderActive();
       renderMap(list);
       syncUrl(list.length);
@@ -2889,7 +3223,52 @@
     var calendarMain = calEl.closest("main");
     calendarMain.classList.add("calendar-explorer");
     var intro = calendarMain.querySelector(".hero p");
-    if (intro && intro.firstChild) intro.firstChild.textContent = "選日期看當天活動；往下捲可看更遠的月份。";
+    if (intro && intro.firstChild) intro.firstChild.textContent = "點日期看當天活動；往下捲可看更遠的月份。";
+    // 手機：橫向日期列，點一天就捲到那天；捲動清單時標出目前看到哪一天
+    var dayStrip = document.createElement("nav");
+    dayStrip.className = "cal-strip";
+    dayStrip.setAttribute("aria-label", "選擇日期");
+    calEl.parentNode.insertBefore(dayStrip, calEl);
+    dayStrip.addEventListener("click", function (event) {
+      var button = event.target.closest("[data-strip-day]");
+      var target = button && document.getElementById("day-" + button.dataset.stripDay);
+      if (!target) return;
+      markStripDay(button.dataset.stripDay);
+      stripLock = Date.now() + 900;
+      target.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    });
+    var stripLock = 0, stripDay = null;
+    function markStripDay(day) {
+      stripDay = day;
+      dayStrip.querySelectorAll("[data-strip-day]").forEach(function (b) {
+        var on = b.dataset.stripDay === day;
+        if (on && b.getAttribute("aria-current") !== "date") dayStrip.scrollTo({ left: b.offsetLeft - dayStrip.clientWidth / 2 + b.offsetWidth / 2, behavior: "auto" });
+        if (on) b.setAttribute("aria-current", "date"); else b.removeAttribute("aria-current");
+      });
+    }
+    function renderStrip() {
+      dayStrip.hidden = window.innerWidth > 700;
+      if (dayStrip.hidden) return;
+      var first = new Date(), last = monthAt(monthsAfter + 1), html = "", t = todayStr(), firstDay = null;
+      for (var d = new Date(first.getFullYear(), first.getMonth(), first.getDate()); d < last; d.setDate(d.getDate() + 1)) {
+        var key = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+        var n = openOn(key).length;
+        if (n && !firstDay) firstDay = key;
+        if (d.getDate() === 1 || !html) html += '<span class="cal-strip-month">' + (d.getMonth() + 1) + "月</span>";
+        html += '<button type="button" data-strip-day="' + key + '"' + (n ? "" : " disabled") + ' aria-label="' + monthDay(d) + "，" + n + ' 場活動"><small>' +
+          (key === t ? "今天" : "日一二三四五六"[d.getDay()]) + "</small><strong>" + d.getDate() + "</strong><i>" + (n || "") + "</i></button>";
+      }
+      dayStrip.innerHTML = html;
+      var keep = stripDay && openOn(stripDay).length ? stripDay : firstDay;  // 往下捲載入更多月份時不跳回今天
+      if (keep) markStripDay(keep);
+    }
+    window.addEventListener("scroll", function () {
+      if (dayStrip.hidden || Date.now() < stripLock) return;
+      var line = dayStrip.getBoundingClientRect().bottom + 12, current = null;
+      calEl.querySelectorAll(".agd-day[id]").forEach(function (day) { if (day.getBoundingClientRect().top <= line) current = day.id.slice(4); });
+      var top = dayStrip.querySelector("[data-strip-day]:not(:disabled)");
+      if (current || top) markStripDay(current || top.dataset.stripDay);
+    }, { passive: true });
     var layout = document.createElement("div");
     layout.className = "cal-layout";
     calEl.parentNode.insertBefore(layout, calEl);
@@ -2902,7 +3281,6 @@
     quick.className = "cal-quick-filters";
     quick.setAttribute("aria-label", "常用篩選");
     calendarMain.querySelector(".filters").appendChild(quick);
-    var quickSelects = {};
     var state = { going: "all", follow: "all", school: "all", campus: "all", cat: "all", org: "all", reg: "all", fee: "all", q: "" };
     function followedOrg(id) { return !!(id && window.chumeiFollow && window.chumeiFollow.isFollowed(id)); }
     var params = new URLSearchParams(location.search);
@@ -2943,30 +3321,31 @@
     buildChips("f-org", [["all", "全部主辦"], ["official", "校方"], ["department", "系所"], ["club", "社團"], ["external", "校外"]], "org");
     buildChips("f-reg", [["all", "全部"], ["required", "需報名"], ["free", "自由入場"]], "reg");
     buildChips("f-fee", [["all", "全部"], ["free", "免費"], ["paid", "付費"]], "fee");
-    [ ["campus", "校區"], ["cat", "類型"] ].forEach(function (item) {
-      var label = document.createElement("label");
-      label.textContent = item[1] + " ";
-      var select = document.createElement("select");
-      select.setAttribute("aria-label", item[1]);
-      chipGroups[item[0]].options.forEach(function (opt) {
-        var option = document.createElement("option");
-        option.value = opt[0]; option.textContent = opt[1]; select.appendChild(option);
-      });
-      select.addEventListener("change", function () { state[item[0]] = select.value; redraw(); });
-      quickSelects[item[0]] = select; label.appendChild(select); quick.appendChild(label);
+    // 已選條件：和活動總覽同一種可逐一移除的標籤
+    var calActive = document.createElement("div");
+    calActive.className = "active-filters";
+    calActive.setAttribute("aria-label", "已選條件");
+    quick.appendChild(calActive);
+    calActive.addEventListener("click", function (event) {
+      var chip = event.target.closest(".active-filter");
+      if (chip) { state[chip.dataset.key] = "all"; redraw(); }
     });
-    var quickToggles = {};
-    [["follow", "已追蹤"], ["going", "我會去"]].forEach(function (item) {
-      var button = document.createElement("button"); button.className = "fchip"; button.textContent = item[1];
-      button.addEventListener("click", function () { state[item[0]] = state[item[0]] === "on" ? "all" : "on"; redraw(); });
-      quickToggles[item[0]] = button; quick.appendChild(button);
-    });
+    function renderCalActive() {
+      var on = Object.keys(state).filter(function (k) { return k !== "q" && state[k] !== "all"; });
+      calActive.hidden = !on.length;
+      calActive.innerHTML = on.length ? '<span class="active-filters-label">已選條件</span>' + on.map(function (k) {
+        var opt = chipGroups[k] && chipGroups[k].options.filter(function (o) { return o[0] === state[k]; })[0];
+        var text = opt ? opt[1] : state[k];
+        return '<button type="button" class="fchip active-filter" data-key="' + esc(k) + '" aria-label="移除條件：' + esc(text) + '">' + esc(text) + '<span aria-hidden="true" class="active-filter-x">×</span></button>';
+      }).join("") : "";
+    }
     var clearFilters = document.createElement("button"); clearFilters.className = "fchip"; clearFilters.textContent = "清除篩選";
     clearFilters.addEventListener("click", function () {
       Object.keys(state).forEach(function (key) { state[key] = key === "q" ? "" : "all"; });
       if (search) search.value = ""; redraw();
     });
     quick.appendChild(clearFilters);
+    var calSheet = filterSheet(document.getElementById("more-filters"), function () { clearFilters.click(); });
     window.addEventListener("chumei-follow-change", function () { redraw(); });
     window.addEventListener("chumei-going-change", function () { if (state.going === "on") redraw(); });
 
@@ -3016,6 +3395,7 @@
           var n = bundle.events.filter(function (e) { return fromThisMonth(e) && matches(e, key, opt[0]); }).length;
           b.setAttribute("aria-pressed", String(state[key] === opt[0]));
           b.querySelector(".fchip-count").textContent = String(n);
+          b.classList.toggle("is-zero", !n);
           b.setAttribute("aria-label", opt[1] + "，本月起 " + n + " 場活動");
         });
       });
@@ -3037,7 +3417,8 @@
         (byDay[day] = byDay[day] || []).push(e);
       });
       Object.keys(byDay).forEach(function (day) {
-        byDay[day].sort(function (a, b) { return (a.start_at || "").localeCompare(b.start_at || "") || a.title.localeCompare(b.title, "zh-Hant"); });
+        // 有時刻的在前，只有日期的在後
+        byDay[day].sort(function (a, b) { return (clockLabel(a) === "未註明時間") - (clockLabel(b) === "未註明時間") || (a.start_at || "").localeCompare(b.start_at || "") || a.title.localeCompare(b.title, "zh-Hant"); });
       });
     }
 
@@ -3055,14 +3436,31 @@
       var prefix = m.getFullYear() + "-" + String(m.getMonth() + 1).padStart(2, "0") + "-";
       return periodsInRange(prefix + String(startDay || 1).padStart(2, "0"), prefix + new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate());
     }
+    // 期間活動常有數十場：先列快結束的幾場，其餘收進「顯示全部」
+    var PERIOD_SHOWN = 5;
     function periodSection(events) {
       if (!events.length) return "";
-      return '<section class="period-events" aria-label="期間活動"><h3>期間活動<span class="cal-month-n">' + events.length + ' 場</span></h3>' +
-        events.map(function (e) {
+      var today = todayStr();
+      function over(e) { return e.end_at.slice(0, 10) < today ? 1 : 0; }  // 已結束的排最後
+      events = events.slice().sort(function (a, b) { return over(a) - over(b) || a.end_at.localeCompare(b.end_at); });
+      var rows = events.map(function (e) {
+          var done = over(e);
           return '<div class="agd-ev-row"><a class="agd-ev ev-' + esc(e.school) + '" href="/event/' + e.id + '/">' +
             '<span class="agd-when">' + periodLabel(e) + '</span><span class="agd-main"><span class="agd-title">' + esc(e.title) +
-            '</span></span></a>' + goingBtn(e, 'agd-ev-going') + '</div>';
-        }).join('') + '</section>';
+            '</span></span></a>' + (done ? '<span class="ended-tag">已結束</span>' : goingBtn(e, 'agd-ev-going')) + '</div>';
+        });
+      return '<section class="period-events" aria-label="期間活動"><h3>期間活動<span class="cal-month-n">' + events.length + ' 場</span></h3>' +
+        rows.slice(0, PERIOD_SHOWN).join('') + (rows.length > PERIOD_SHOWN
+          ? '<details class="period-more"><summary>再看 ' + (rows.length - PERIOD_SHOWN) + ' 場期間活動</summary>' + rows.slice(PERIOD_SHOWN).join('') + '</details>' : '') + '</section>';
+    }
+
+    function agendaRow(e, done) {
+      var where = placeLabel(e, labels);
+      return '<div class="agd-ev-row' + (done ? " is-ended" : "") + '"><a class="agd-ev ev-' + esc(e.school) + '" href="/event/' + e.id + '/">' +
+        '<span class="agd-when">' + clockLabel(e) + "</span>" +
+        '<span class="agd-main"><span class="agd-title">' + esc(e.title) + "</span>" +
+        '<span class="agd-meta">' + schoolTag(e.school) + esc(where) + "</span></span></a>" +
+        (done ? '<span class="ended-tag">已結束</span>' : goingBtn(e, "agd-ev-going")) + "</div>";
     }
 
     function agendaMonthHtml(m) {
@@ -3079,26 +3477,28 @@
         var key = m.getFullYear() + "-" + String(m.getMonth() + 1).padStart(2, "0") + "-" + String(day).padStart(2, "0");
         var dayEvents = byDay[key] || [];
         if (!dayEvents.length) continue;
-        monthTotal += dayEvents.length;
+        // 今天已經結束的收合起來，場數也只算還能參加的；過去的日子照列並標明已結束
+        var done = dayEvents.filter(function (e) { return !eventHasNotEnded(e, now); });
+        var open = key === t ? dayEvents.filter(function (e) { return done.indexOf(e) < 0; }) : dayEvents;
+        monthTotal += open.length;
         var d = new Date(m.getFullYear(), m.getMonth(), day);
         var wd = "日一二三四五六"[d.getDay()];
-        body += '<div class="agd-day' + (key === t ? " today" : "") + '">' +
+        body += '<div class="agd-day' + (key === t ? " today" : "") + '" id="day-' + key + '">' +
           '<span class="agd-date">' + (m.getMonth() + 1) + "/" + day + "（" + wd + "）</span>" +
-          dayEvents.map(function (e) {
-            var ed = new Date(e.start_at);
-            var when = e.all_day ? "全天" : String(ed.getHours()).padStart(2, "0") + ":" + String(ed.getMinutes()).padStart(2, "0");
-            var where = [e.campus ? labels.campus[e.campus] : null, e.venue].filter(Boolean).join(" ");
-            return '<div class="agd-ev-row"><a class="agd-ev ev-' + esc(e.school) + '" href="/event/' + e.id + '/">' +
-              '<span class="agd-when">' + esc(when) + "</span>" +
-              '<span class="agd-main"><span class="agd-title">' + esc(e.title) + "</span>" +
-              (where ? '<span class="agd-meta">' + esc(where) + "</span>" : "") + "</span></a>" +
-              goingBtn(e, "agd-ev-going") + "</div>";
-          }).join("") + "</div>";
+          open.map(function (e) { return agendaRow(e, done.indexOf(e) >= 0); }).join("") +
+          (key === t && done.length ? '<details class="period-more"><summary>今天已結束的 ' + done.length + " 場</summary>" +
+            done.map(function (e) { return agendaRow(e, true); }).join("") + "</details>" : "") + "</div>";
       }
       return '<section class="cal-month" id="cal-' + m.getFullYear() + "-" + (m.getMonth() + 1) + '">' +
         '<h2 class="cal-month-title">' + m.getFullYear() + " 年 " + (m.getMonth() + 1) + " 月" +
-        '<span class="cal-month-n">' + (monthTotal + periods.length) + " 場</span></h2>" +
+        '<span class="cal-month-n">' + (startDay > 1 ? "今天起 " : "") + (monthTotal + periods.length) + " 場</span></h2>" +
         (body || (periods.length ? '' : '<p class="agd-empty">這個月（在目前篩選下）沒有活動。</p>')) + periodSection(periods) + "</section>";
+    }
+
+    // 某天的活動；今天只算還沒結束的，和活動總覽的場數一致
+    function openOn(key) {
+      var list = byDay[key] || [];
+      return key === todayStr() ? list.filter(function (e) { return eventHasNotEnded(e, now); }) : list;
     }
 
     function monthHtml(m) {
@@ -3122,22 +3522,23 @@
         }
         var key = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
         var cls = "cal-cell" + (key === t ? " today" : "");
-        var dayEvents = byDay[key] || [];
+        var dayEvents = openOn(key);
         monthTotal += dayEvents.length;
-        var evs = dayEvents.slice(0, 3).map(function (e) {
+        var evs = dayEvents.slice(0, 2).map(function (e) {
           var ed = new Date(e.start_at);
-          var tt = e.all_day ? "" : String(ed.getHours()).padStart(2, "0") + ":" + String(ed.getMinutes()).padStart(2, "0");
-          return '<button class="cal-preview ev-' + esc(e.school) + '" data-cal-date="' + key + '" data-cal-event="' + esc(e.id) + '" aria-label="' + esc((tt ? tt + " " : "") + e.title) + '">' +
-            (tt ? '<span class="cal-preview-time">' + tt + "</span>" : "") + '<span>' + esc(e.title) + "</span></button>";
+          var tt = clockLabel(e) === "未註明時間" ? "" : clock(ed);
+          return '<button class="cal-preview ev-' + esc(e.school) + '" data-cal-date="' + key + '" data-cal-event="' + esc(e.id) + '" aria-label="' + esc((tt ? tt + " " : "") + (labels.school && labels.school[e.school] ? labels.school[e.school] + "，" : "") + e.title) + '">' +
+            '<span class="cal-preview-title">' + (tt ? '<b class="cal-preview-time">' + tt + "</b> " : "") + esc(e.title) + "</span></button>";
         }).join("");
         cells += '<div class="' + cls + (key === selectedDay ? " selected" : "") + '" data-day="' + key + '">' +
           '<button class="cal-date-button" data-cal-date="' + key + '" aria-pressed="' + (key === selectedDay) + '" aria-label="' + key + '，' + dayEvents.length + ' 場活動">' + d.getDate() +
           '<span>' + (dayEvents.length ? dayEvents.length + " 場" : "") + '</span></button>' + evs +
-          (dayEvents.length > 3 ? '<button class="cal-more" data-cal-date="' + key + '">＋' + (dayEvents.length - 3) + ' 場</button>' : "") + "</div>";
+          (dayEvents.length > 2 ? '<button class="cal-more" data-cal-date="' + key + '">＋' + (dayEvents.length - 2) + ' 場</button>' : "") + "</div>";
       }
       return '<section class="cal-month" id="cal-' + m.getFullYear() + "-" + (m.getMonth() + 1) + '">' +
         '<h2 class="cal-month-title">' + m.getFullYear() + " 年 " + (m.getMonth() + 1) + " 月" +
-        '<span class="cal-month-n">' + (monthTotal + periods.length) + " 場</span></h2>" +
+        '<span class="cal-month-n">整月 ' + (monthTotal + periods.length) + " 場</span></h2>" +
+        '<p class="cal-legend" aria-label="色條代表的學校">' + ["nthu", "nycu", "both", "external"].map(function (k) { return '<span class="lg-' + k + '">' + { nthu: "清大", nycu: "陽明交大", both: "兩校", external: "校外" }[k] + "</span>"; }).join("") + "</p>" +
         '<div class="cal-grid">' + cells + "</div>" + periodSection(periods) + "</section>";
     }
 
@@ -3181,22 +3582,25 @@
     }, true);
 
     function renderDay(eventId) {
-      var events = byDay[selectedDay] || [];
+      var events = openOn(selectedDay);
+      var finished = (byDay[selectedDay] || []).filter(function (e) { return events.indexOf(e) < 0; });
       var date = new Date(selectedDay + "T12:00:00");
       dayPanel.scrollTop = 0;
       dayPanel.innerHTML = '<h2 tabindex="-1" aria-live="polite">' + (date.getMonth() + 1) + ' 月 ' + date.getDate() + ' 日（' + "日一二三四五六"[date.getDay()] + '）<span>' + events.length + ' 場</span></h2>' +
         (events.length ? events.map(function (e) {
+          var done = !eventHasNotEnded(e, now);
           var d = new Date(e.start_at);
-          var time = e.all_day ? "全天" : String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
-          var where = [labels.campus[e.campus], e.venue].filter(Boolean).join(" · ");
+          var time = clockLabel(e);
+          var where = placeLabel(e, labels);
           var cover = e.cover_image || e.poster_image;
           var thumb = cover ? '<img class="cal-detail-thumb" src="' + esc(cover) + '" alt="" width="72" height="72" loading="lazy" decoding="async">' : "";
           var poster = cover ? '<a class="cal-detail-image" href="/event/' + esc(e.id) + '/"><img src="' + esc(cover) + '" alt="' + esc(e.title + "活動圖片") + '" loading="lazy" decoding="async"></a>' : "";
           return '<details class="cal-day-event ev-' + esc(e.school) + '" data-panel-event="' + esc(e.id) + '"' + (e.id === eventId ? ' open' : '') + '><summary><span class="cal-detail-time">' + time +
-            '</span><span><strong>' + esc(e.title) + '</strong><span data-cal-organizer="' + esc(e.id) + '">' + organizerHtml(e, false) + '</span><span class="cal-detail-meta">' + esc(where || "地點待確認") + '</span></span>' + thumb + '</summary>' +
+            '</span><span><strong>' + esc(e.title) + '</strong><span data-cal-organizer="' + esc(e.id) + '">' + organizerHtml(e, false) + '</span><span class="cal-detail-meta">' + schoolTag(e.school) + esc(where || "地點待確認") + '</span>' + (done ? '<span class="ended-tag">已結束</span>' : "") + '</span>' + thumb + '</summary>' +
             '<div class="cal-detail-body"><div data-cal-organizer="' + esc(e.id) + '" data-org-detail="true">' + organizerHtml(e, true) + '</div>' + poster +
-            (e.summary ? '<p>' + esc(e.summary) + '</p>' : '') + '<a href="/event/' + esc(e.id) + '/">完整活動資訊 →</a>' + goingBtn(e, "cal-detail-going") + '</div></details>';
-        }).join("") : '<p class="cal-day-empty">這天沒有符合條件的定時活動。</p>') + periodSection(periodsInRange(selectedDay, selectedDay));
+            (e.summary ? '<p>' + esc(e.summary) + '</p>' : '') + '<a href="/event/' + esc(e.id) + '/">完整活動資訊 →</a>' + (done ? "" : goingBtn(e, "cal-detail-going")) + '</div></details>';
+        }).join("") : '<p class="cal-day-empty">這天沒有' + (finished.length ? "還沒結束的" : "符合條件的") + '定時活動。</p>') +
+        (finished.length ? '<details class="period-more"><summary>已結束的 ' + finished.length + " 場</summary>" + finished.map(function (e) { return agendaRow(e, true); }).join("") + "</details>" : "") + periodSection(periodsInRange(selectedDay, selectedDay));
     }
     calEl.addEventListener("click", function (event) {
       var button = event.target.closest("[data-cal-date]");
@@ -3236,11 +3640,10 @@
       bundle.events.forEach(function (e) { byIdCal[e.id] = e; });
       indexEvents();
       updateChipCounts();
-      Object.keys(quickSelects).forEach(function (key) { quickSelects[key].value = state[key]; });
-      Object.keys(quickToggles).forEach(function (key) { quickToggles[key].setAttribute("aria-pressed", String(state[key] === "on")); });
       clearFilters.hidden = !moreActive() && !state.q;
       if (moreFilters) moreFilters.classList.toggle("fon", moreActive());
       var total = bundle.events.filter(function (e) { return fromThisMonth(e) && matches(e); }).length;
+      calSheet.done(total ? "看 " + total + " 場活動" : "沒有符合的活動");
       // 篩選後本月起一場都沒有：先說明並給清除入口，不再連排好幾個空月份
       var filtered = moreActive() || !!state.q;
       var html = total || !filtered ? "" : emptyState("目前的條件下，本月起沒有活動",
@@ -3248,9 +3651,11 @@
       var lastOffset = total || !filtered ? monthsAfter : 0;
       for (var i = -monthsBefore; i <= lastOffset; i++) html += monthHtml(monthAt(i));
       calEl.innerHTML = html;
+      renderStrip();
       renderDay();
       var count = document.getElementById("cal-count");
-      if (count) count.textContent = "目前篩選自本月起共 " + total + " 場活動。";
+      if (count) count.textContent = filtered ? "符合條件的活動共 " + total + " 場。" : "";
+      renderCalActive();
       var qs = new URLSearchParams();
       Object.keys(state).forEach(function (k) { if (state[k] && state[k] !== "all") qs.set(k, state[k]); });
       history.replaceState(null, "", qs.toString() ? "?" + qs.toString() : location.pathname);
@@ -3328,6 +3733,11 @@
     try { return JSON.parse(localStorage.getItem("push-prefs") || "null") || {}; } catch (e) { return {}; }
   }
   function writePrefs(p) { try { localStorage.setItem("push-prefs", JSON.stringify(p)); } catch (e) {} }
+  // 換掉追蹤名單前，先把目前隱含的範圍寫下來：名單清空後仍是「只看追蹤單位」，不會變成全部
+  function setOrgs(p, orgs) {
+    if (!p.mode && !(p.rules || []).length && (p.orgs || []).length && !orgs.length) p.mode = "following";
+    p.orgs = orgs;
+  }
   function isFollowed(id) {
     return (readPrefs().orgs || []).some(function (o) { return String(o.id) === String(id); });
   }
@@ -3349,11 +3759,13 @@
         var p = readPrefs();
         return fetch("/push/subscribe", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ subscription: sub.toJSON(), prefs: p })
+          body: JSON.stringify({ subscription: sub.toJSON(), prefs: p, follows_only: true })  // 通知範圍只由 /notify/ 儲存
+        }).then(function (r) {
+          if (!r.ok) throw new Error("push sync refused");
         });
-      }).then(function () {
-        window.dispatchEvent(new CustomEvent("chumei-follow-change", { detail: { pushSynced: true } }));
-      }).catch(function () {});
+      }).catch(function () {
+        window.dispatchEvent(new CustomEvent("chumei-push-unsaved"));
+      });
     }, 500);
   }
 
@@ -3374,9 +3786,9 @@
     }
     var devices = pushStats ? numberOrZero(pushStats.devices) : "—";
     section.innerHTML =
-      '<span><strong>' + devices + '</strong> 個裝置開啟推播</span>' +
-      '<span><strong>' + numberOrZero(followSummary.follows) + '</strong> 筆登入帳號追蹤</span>' +
-      '<small>匿名彙總，不顯示個人或追蹤名單。</small>';
+      '<span>全站 <strong>' + devices + '</strong> 個裝置開啟推播</span>' +
+      '<span><strong>' + numberOrZero(followSummary.follows) + '</strong> 次單位追蹤</span>' +
+      '<small>匿名統計，不會顯示誰追蹤了什麼。</small>';
   }
 
   function applyFollowData(data, replaceLocal) {
@@ -3387,7 +3799,7 @@
     followSummary = data.summary || followSummary;
     if (replaceLocal && authenticated && Array.isArray(data.following)) {
       var p = readPrefs();
-      p.orgs = data.following;
+      setOrgs(p, data.following);
       writePrefs(p);
       syncPushServer();
     }
@@ -3457,7 +3869,7 @@
     p.orgs = p.orgs || [];
     var i = p.orgs.findIndex(function (o) { return String(o.id) === String(id); });
     var followed;
-    if (i >= 0) { p.orgs.splice(i, 1); followed = false; }
+    if (i >= 0) { setOrgs(p, p.orgs.filter(function (o, at) { return at !== i; })); followed = false; }
     else { p.orgs.push({ id: isNaN(+id) ? id : +id, name: name }); followed = true; }
     writePrefs(p); syncPushServer(); refresh();
     updateAccountFollow(id, name, followed);
@@ -3627,6 +4039,7 @@
   window.chumeiGoing = {
     count: function (id) { return n(counts[id]); },
     isGoing: function (id) { return !!mine[id]; },
+    any: function () { return Object.keys(mine).some(function (id) { return mine[id]; }); },
     ready: function () { return ready; },
     refresh: refresh,
     reload: load
