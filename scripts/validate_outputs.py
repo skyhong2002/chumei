@@ -69,7 +69,7 @@ def main():
             return fail("stories disabled but media or data present")
         for page in ("index.html", "stories/index.html"):
             text = (SITE / page).read_text()
-            if "data-stories-disabled" not in text or "/assets/stories/" in text:
+            if "data-stories-disabled" not in text or "/assets/stories/" in text or "/data/stories.json" in text:
                 return fail(f"stories disabled but stale markup in {page}")
 
     try:

@@ -2784,6 +2784,8 @@ def prerender_story_strip():
     hidden = "" if items else " hidden"
     if not stories_enabled():
         hidden += " data-stories-disabled"
+        home = SITE / "index.html"
+        home.write_text(re.sub(r'<link [^>]*href="/data/stories.json"[^>]*>', "", home.read_text()))
     body = (f'<section id="story-strip" class="story-strip"{hidden} aria-label="社團限時動態">'
             + "".join(items) + "</section>")
     _inject_ssr(SITE / "index.html", "ssr-stories", body)
