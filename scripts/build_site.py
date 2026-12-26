@@ -1989,7 +1989,7 @@ def org_api_items(ordered, post_time, media_for, *, since=None):
             continue
         if not text and not media_for(post):
             continue
-        norm = _feed_norm_text(post.get("text"))
+        norm = _feed_norm_text(post.get("text")) if text else ""
         group = next((g for g in groups if norm and _feed_same_post(norm, g["norm"])), None)
         if group:
             group["members"].append(post)
@@ -2438,7 +2438,8 @@ def build_posts_data(events, sid_to_entry=None):
     kept_by_org, deduped = {}, []
     for post in posts:
         org_key = post.get("org_id") or post["source_id"]
-        norm = _feed_norm_text((inbox[(post["source_id"], post["post_id"])].get("text") or "")[:FEED_TEXT_LIMIT])
+        original = inbox[(post["source_id"], post["post_id"])].get("text") or ""
+        norm = _feed_norm_text(original[:FEED_TEXT_LIMIT]) if post["text"] else ""
         if norm and any(_feed_same_post(norm, prev) for prev in kept_by_org.get(org_key, [])):
             continue
         if norm:
