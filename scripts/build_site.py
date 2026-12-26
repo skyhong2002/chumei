@@ -25,6 +25,7 @@ from data_quality import (missing_venue, apply_quality_reviews, event_quality_is
                           build_quality_report, write_quality_report)
 from event_curation import merge_reviewed_events, is_period_event, write_merged_event_pages
 
+from public_contacts import minimize_contacts, public_text
 from site_paths import build_site_dir
 from post_media import cached_post_media, save_post_media
 
@@ -102,6 +103,7 @@ def load_recurrings():
     for path in sorted(EXTRACT_DIR.glob("*.json")):
         for pid, rec in json.loads(path.read_text()).items():
             for r in rec.get("recurrings", []):
+                minimize_contacts(r)
                 ts = rec.get("ts") or ""
                 if ts < cutoff:
                     continue
@@ -1201,7 +1203,7 @@ _UNRENDERABLE_DECOR = re.compile("[\U00013000-\U0001345F\uA66F-\uA67F\U0001D100-
 
 
 def display_text(text):
-    return _UNRENDERABLE_DECOR.sub("", text or "")
+    return public_text(_UNRENDERABLE_DECOR.sub("", text or ""))
 
 
 def link_handle(url):
@@ -2412,7 +2414,7 @@ def build_posts_data(events, sid_to_entry=None):
         post_school = it.get("school") or lead.get("school")
         posts.append({
             "source_id": sid, "post_id": pid,
-            "source_name": directory_entry.get("name") or it.get("source_name"), "platform": it.get("platform"),
+            "source_name": public_text(directory_entry.get("name") or it.get("source_name")), "platform": it.get("platform"),
             "school": post_school,
             "campus": post_campus(directory_entry, evs) if post_school == "nycu" else None,
             "url": it.get("url"), "posted_at": posted, "fetched_at": discovered,
@@ -3189,6 +3191,9 @@ def main():
     events = dedupe(events)
     quality_candidates = events
     apply_quality_reviews(quality_candidates, read_sources_csv("event_quality_reviews.csv"))
+    # Cached extractions, structured feeds and editorial overrides bypass the prompt.
+    for event in quality_candidates:
+        minimize_contacts(event)
     events = [e for e in events if e.get("start_at")]
     for e in events:
         e["schedule_kind"] = "period" if is_period_event(e) else "scheduled"
