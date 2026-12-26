@@ -37,6 +37,12 @@ class LifeTests(unittest.TestCase):
             life.main()
         return read_json(life.STRUCTURED)
 
+    def test_summary_is_minimized_before_truncation(self):
+        summary = "講" * 114 + "0912-345-678"
+        row = self.fetch([activity(summary={"zhTW": summary})], "2026-10-18T09:00:00+08:00")[0]
+        self.assertNotIn("0912", row["summary"])
+        self.assertNotIn("0912", row["description"])
+
     def test_event_start_is_never_used_as_publication_or_discovery(self):
         now = "2026-10-18T09:00:00+08:00"
         result = self.fetch([activity()], now)[0]

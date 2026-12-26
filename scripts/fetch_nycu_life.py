@@ -12,6 +12,7 @@ from event_categories import normalize_event_category
 from chumei_lib import SeenState, append_inbox, iter_inbox, now_iso, ROOT
 from extraction_retry import timestamp
 from pipeline_state import LockBusy, atomic_json, file_lock, merge_json, read_json
+from public_contacts import minimize_contacts
 from source_status import record_fetch
 
 API = "https://events.life.nycu.edu.tw/api/activities"
@@ -57,7 +58,7 @@ def fetch():
             f"{l.get('campus') or ''} {((l.get('venue') or {}).get('zhTW') or '')}".strip() for l in locs
         )
         organizer = ((a.get("organizer") or {}).get("name") or {}).get("zhTW") or "NYCU LIFE"
-        structured[eid] = normalize_event_category({
+        structured[eid] = minimize_contacts(normalize_event_category({
             **old,
             "id": eid,
             "title": title,
@@ -85,7 +86,7 @@ def fetch():
             "poster_image": a.get("coverImageUrl"),
             "extraction": {"model": "none", "confidence": 1.0, "needs_review": False, "prompt_version": 0},
             "status": "published",
-        })
+        }))
         if not seen.has("nycu_life_api", pid) and pid not in inbox:
             fresh.append({
                 "source_id": "nycu_life_api",

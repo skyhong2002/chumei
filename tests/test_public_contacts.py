@@ -40,3 +40,22 @@ class PublicContactsTests(unittest.TestCase):
         self.assertNotIn('example_123', output['description'])
         self.assertIn('陳老師', output['description'])
         self.assertIsNone(output['registration_url'])
+
+    def test_personal_line_links_and_fullwidth_phone(self):
+        from public_contacts import minimize_contacts
+        link = 'https://line.me/ti/p/~fixture_meet'
+        record = minimize_contacts(dict(title='Ａ講座 ０９１２－３４５－６７８', description='LINE ID：' + link,
+                                        registration_url=link))
+        self.assertEqual(record['title'], 'Ａ講座 詳見主辦單位頁面')
+        self.assertNotIn('fixture_meet', record['description'])
+        self.assertIsNone(record['registration_url'])
+        official = 'https://line.me/ti/p/@club'
+        self.assertEqual(minimize_contacts(dict(registration_url=official))['registration_url'], official)
+
+    def test_redaction_does_not_collapse_distinct_posts(self):
+        posts = [dict(text='社課場次報名 ' + phone, platform='instagram', source_id='club',
+                      post_id=str(i), url=f'https://example.org/{i}')
+                 for i, phone in enumerate(('0912-345-678', '0988-888-888'))]
+        items = build_site.org_api_items(posts, lambda p: '2026-09-12T09:00:00+08:00', lambda p: [])
+        self.assertEqual(len(items), 2)
+        self.assertNotIn('09', str([i['excerpt'] for i in items]))
