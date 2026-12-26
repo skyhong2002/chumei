@@ -1,4 +1,5 @@
 """Minimize personal contact details in human-readable public event and post text."""
+from functools import cache
 import re
 from urllib.parse import unquote
 
@@ -18,6 +19,22 @@ _CONTACT = re.compile(
 _FOLD = str.maketrans("０１２３４５６７８９－–—‑＋　", "0123456789----+ ")
 
 
+@cache
+def _club_names():
+    """Resolve explicitly credited clubs to public names, never publish handles."""
+    from chumei_lib import read_sources_csv
+    names = set()
+    for school, prefixes in (("nthu", ("清大",)), ("nycu", ("陽明交大", "交大", "陽明"))):
+        for row in read_sources_csv(f"club_roster_{school}.csv"):
+            for prefix in prefixes:
+                names.add((school, prefix + row["club_name"]))
+    return {row["username"].lower(): row["name"] for row in read_sources_csv("ig_accounts.csv")
+            if row.get("active") == "true" and row.get("org_type") == "club"
+            and "使用者回報" not in (row.get("notes") or "")
+            and (row.get("school"), row.get("name")) in names
+            and re.fullmatch(r"[一-鿿]+", row["name"])}
+
+
 def public_text(text):
     if not text:
         return text
@@ -25,7 +42,20 @@ def public_text(text):
     # Match on a one-to-one translation; preserve typography outside each span.
     parts, start = [], 0
     for match in _CONTACT.finditer(text.translate(_FOLD)):
-        parts.extend((text[start:match.start()], NOTICE))
+        value = NOTICE
+        token = match.group().lower()
+        if token.startswith("@"):
+            before = text[:match.start()]
+            if re.search(r"(?:主辦|協辦|承辦)(?:單位)?[ \t]*[:：][ \t]*$", before):
+                value = _club_names().get(token[1:], NOTICE)
+            elif re.search(r"地點[ \t]*[:：]?[ \t]*$", before) and re.match(
+                    r"[ \t]+[一-鿿]{1,12}(?:廳|館|樓|教室)", text[match.end():]):
+                value = {"@nthu": "清大", "@nycu": "陽明交大"}.get(token, NOTICE)
+        elif (re.fullmatch(r"[Ll]ine[ \t]+[Ii]deas?", match.group())
+              and re.match(r"[ \t]+(?:workshop|seminar|conference)\b", text[match.end():], re.I)):
+            # "Line ideas workshop" is English prose. Keep compact LINE IDs masked.
+            value = text[match.start():match.end()]
+        parts.extend((text[start:match.start()], value))
         start = match.end()
     return "".join(parts) + text[start:]
 

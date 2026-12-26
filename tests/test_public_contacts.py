@@ -12,6 +12,38 @@ import publish_telegram
 
 
 class PublicContactsTests(unittest.TestCase):
+    def test_club_attribution_uses_only_confirmed_roster_names(self):
+        import public_contacts as contacts
+        contacts._club_names.cache_clear()
+        self.addCleanup(contacts._club_names.cache_clear)
+        club = dict(school='nthu', active='true', org_type='club', name='清大合成音樂社')
+        rows = {
+            'club_roster_nthu.csv': [{'club_name': '合成音樂社'}],
+            'ig_accounts.csv': [dict(club, username='fixture_music'),
+                                dict(club, username='former', active='false'),
+                                dict(club, username='auto', notes='使用者回報'),
+                                dict(club, username='unlisted', name='清大測試社')],
+        }
+        with patch('chumei_lib.read_sources_csv', side_effect=lambda name: rows.get(name, [])):
+            raw = '主辦：@fixture_music 協辦：@unlisted'
+            expected = '主辦：清大合成音樂社 協辦：' + contacts.NOTICE
+            self.assertEqual(build_site._org_api_text({'text': raw}), expected)
+            self.assertIn(expected, publish_telegram.attach_original('公告', raw, 4096)[0])
+            for private in ('主辦：@former', '協辦：@auto', '學生 @fixture_music', '主辦：@fixture_music_2'):
+                self.assertIn(contacts.NOTICE, contacts.public_text(private))
+
+    def test_keep_place_and_english_words_but_not_personal_fields(self):
+        from public_contacts import minimize_contacts, NOTICE
+        for url in ('https://example.org/form?prefill=user%40fixture.edu.tw',
+                    'https://page.line.me/?accountId=@fixture'):
+            record = minimize_contacts(dict(title='Line ideas workshop', venue='地點 @NTHU 合勤廳',
+                organizer='staff@fixture.edu.tw', description='Line ID：fixture_user', registration_url=url))
+            self.assertEqual(record['title'], 'Line ideas workshop')
+            self.assertEqual(record['venue'], '地點 清大 合勤廳')
+            self.assertEqual(record['organizer'], NOTICE)
+            self.assertEqual(record['description'], NOTICE)
+            self.assertIsNone(record['registration_url'])
+
     def test_post_and_telegram_excerpts(self):
         for private in ('0912-345-678', '0912 345 678', '+886 912 345 678', '0912345678',
                         'sample.person+club@gmail.com', 'LINE ID：example_123', 'Line ID: @sample.name',
