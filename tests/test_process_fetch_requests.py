@@ -100,6 +100,17 @@ class PriorityFetchProcessorTests(unittest.TestCase):
         with patch.dict("os.environ", CHUMEI_STORIES_ENABLED="1"):
             self.assertEqual(processor.claim(self.db)["weight"], 10)
 
+    def test_registry_and_claims_share_one_story_setting(self):
+        with patch.object(processor, "database_path", return_value=self.db), \
+             patch.object(processor, "source_registry", return_value=[]) as registry, \
+             patch.object(processor, "stories_enabled", side_effect=[False, True]) as enabled, \
+             patch.object(processor, "claim", return_value=None) as claim, \
+             patch.object(sys, "argv", ["process_fetch_requests.py"]):
+            processor.main()
+        enabled.assert_called_once()
+        registry.assert_called_once_with(include_stories=False)
+        claim.assert_called_once_with(self.db, include_stories=False)
+
     def test_claim_uses_persistent_weighted_fair_order(self):
         with sqlite3.connect(self.db) as conn:
             conn.execute(

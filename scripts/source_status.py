@@ -53,10 +53,11 @@ def _slug(value: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "_", raw.strip("/@ ")).lower().strip("_") or "facebook_page"
 
 
-def source_registry(*, facebook_interval_hours: float = 168.0) -> list[dict]:
+def source_registry(*, facebook_interval_hours: float = 168.0, include_stories: bool | None = None) -> list[dict]:
     """Return every independently scheduled source, with stable public ids."""
     sources: list[dict] = []
-    include_stories = stories_enabled()
+    if include_stories is None:
+        include_stories = stories_enabled()
     for row in read_sources_csv("ig_accounts.csv"):
         if not _active(row):
             continue
