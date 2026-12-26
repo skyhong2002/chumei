@@ -49,7 +49,11 @@ class PublicContactsTests(unittest.TestCase):
         self.assertEqual(record['title'], 'Ａ講座 詳見主辦單位頁面')
         self.assertNotIn('fixture_meet', record['description'])
         self.assertIsNone(record['registration_url'])
-        official = 'https://line.me/ti/p/@club'
+        link = 'https://line.me/R/ti/p/~fixture_meet'
+        record = minimize_contacts(dict(description='LINE ID：' + link, registration_url=link))
+        self.assertNotIn('fixture_meet', record['description'])
+        self.assertIsNone(record['registration_url'])
+        official = 'https://line.me/R/ti/p/@club'
         self.assertEqual(minimize_contacts(dict(registration_url=official))['registration_url'], official)
 
     def test_redaction_does_not_collapse_distinct_posts(self):
@@ -59,3 +63,10 @@ class PublicContactsTests(unittest.TestCase):
         items = build_site.org_api_items(posts, lambda p: '2026-09-12T09:00:00+08:00', lambda p: [])
         self.assertEqual(len(items), 2)
         self.assertNotIn('09', str([i['excerpt'] for i in items]))
+
+    def test_media_only_posts_remain_separate(self):
+        posts = [dict(text='（純圖片貼文，內容見海報）', platform='instagram', source_id='club',
+                      post_id=str(i), url=f'https://example.org/{i}') for i in range(2)]
+        items = build_site.org_api_items(posts, lambda p: '2026-09-12T09:00:00+08:00',
+                                         lambda p: [dict(type='image', url='/' + p['post_id'])])
+        self.assertEqual(len(items), 2)
