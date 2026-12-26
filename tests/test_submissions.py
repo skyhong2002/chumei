@@ -141,6 +141,26 @@ class SubmissionApiTests(unittest.TestCase):
         self.assertEqual(public.status_code, 200)
         self.assertFalse(public.json()["authenticated"])
 
+    def test_removal_draft_is_separate_from_public_submissions(self):
+        import html
+        import re
+        from urllib.parse import parse_qs, urlsplit
+
+        for signed_in in (False, True):
+            if signed_in:
+                self._login()
+            page = self.client.get("/submit/").text
+            match = re.search(r'href="(mailto:[^"]+)">開啟郵件草稿', page)
+            self.assertIsNotNone(match)
+            self.assertNotIn("<form", page[:match.start()])
+            link = urlsplit(html.unescape(match[1]))
+            self.assertIn(f'mailto:{link.path}"', (ROOT / "site/about/index.html").read_text())
+            fields = parse_qs(link.query)
+            self.assertIn("移除", fields["subject"][0])
+            for label in ("連結", "身分", "理由", "整個帳號"):
+                self.assertIn(label, fields["body"][0])
+        self.assertEqual(self.store.list_recent(), [])
+
     def test_json_create_dedupe_and_limit(self):
         self._login()
         r = self.client.post("/auth/submissions", json={"url": "instagram.com/p/AbC/?igsh=1", "note": "清大天文社"})
