@@ -334,13 +334,18 @@ def load_venues():
 # 明確的校外場館、非本站校區所在縣市優先於名錄和抽取結果。
 # LIFE 會在場地前加上來源的校區欄。多地點記錄保留原判斷。
 _OFF_CAMPUS = re.compile(
-    r"衛武營|那羅(?:部落|泰雅文苑)|新竹縣尖石鄉|高雄市|桃園市|[臺台][中南]市|基隆市|新北市|"
+    r"衛武營|那羅(?:部落|泰雅文苑)|[台臺]北市(?!北投區)[\u4e00-\u9fff]{2}區|新竹縣|高雄市|桃園市|[臺台][中南]市|基隆市|新北市|"
     r"嘉義[市縣]|苗栗縣|彰化縣|南投縣|雲林縣|屏東縣|宜蘭縣|花蓮縣|[臺台]東縣|澎湖縣|金門縣|連江縣")
 _LIFE_PREFIX = re.compile(r"^(?:陽明|光復|博愛)\s+")
+_LOCAL_CITY = re.compile(r"[臺台]北市|新竹市")
 
 
-def off_campus_venue(venue):
-    return not re.search(r"[;；]", venue) and _OFF_CAMPUS.search(venue)
+def off_campus_venue(venue, campus):
+    if re.search(r"[;；]", re.sub(r"[（(].*?[）)]", "", venue)):
+        return False
+    city = _LOCAL_CITY.search(venue)
+    return bool(_OFF_CAMPUS.search(venue) or
+                (city and city.group().replace("台", "臺") != CAL_CITY.get(campus)))
 
 
 # 校區判定規則（依序，先命中先贏）：
@@ -363,11 +368,8 @@ def infer_campus(events, sid_to_entry):
             continue
         venue = e.get("venue") or ""
         after = before
-        if off_campus_venue(venue):
-            after = "other"
-            e["venue"] = _LIFE_PREFIX.sub("", venue.strip())
-        elif before == "other" or e.get("school") not in ("nycu", "both"):
-            continue
+        if before == "other" or e.get("school") not in ("nycu", "both"):
+            pass
         elif _VENUE_YANGMING.search(venue):
             after = "nycu-yangming"
         elif _VENUE_GUANGFU.search(venue):
@@ -381,6 +383,9 @@ def infer_campus(events, sid_to_entry):
                 after = "nycu-yangming"
             elif org_campus == "guangfu" and not before:
                 after = "nycu-guangfu"
+        if off_campus_venue(venue, after):
+            after = "other"
+            e["venue"] = _LIFE_PREFIX.sub("", venue.strip())
         if after != before:
             e["campus"] = after
             changed.append((e["id"], before, after, e.get("title", "")[:24]))
@@ -412,7 +417,7 @@ def attach_geo(events, venues):
             venue = ""
             e.pop("geo", None)  # Never retain a precise marker for an unknown venue.
         campus = e.get("campus")
-        if campus == "other" and off_campus_venue(venue):
+        if campus == "other" and off_campus_venue(venue, campus):
             # 避免「圖書館」等泛稱被配回校內；下游仍可查校外座標。
             if not (e.get("geo") or {}).get("external"):
                 e.pop("geo", None)
@@ -475,6 +480,8 @@ def _geo_queries(venue):
             qs.append(street)
     name = re.sub(r"[（(].*?[）)]", "", venue).strip()
     name = re.split(r"[｜|，,；;]", name)[0].strip()
+    if off_campus_venue(venue, "other") and not off_campus_venue(name, "other"):
+        return qs  # 不把「公共圖書館（高雄市鳳山區）」截成全台同名的「公共圖書館」
     if len(name) >= 4 and _GEO_PLACEY.search(name):
         qs.append(name)
     return qs
@@ -534,6 +541,8 @@ def geocode_external(events):
             cache[venue] = {"lat": hit and hit[0], "lng": hit and hit[1], "q": used_q, "t": int(_time.time())}
             changed = True
             ent = cache[venue]
+        if ent and ent.get("lat") and off_campus_venue(venue, "other") and ent.get("q") not in _geo_queries(venue):
+            continue  # 舊快取可能只用了泛稱
         if ent and ent.get("lat"):
             name = re.sub(r"[（(].*?[）)]", "", venue).strip() or venue
             e["geo"] = {"lat": ent["lat"], "lng": ent["lng"], "name": name, "external": True}

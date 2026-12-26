@@ -19,6 +19,9 @@ class AttachGeoTests(unittest.TestCase):
         entries = {"unit": {"campus": "yangming"}}
         for school, campus, venue, expected in [
             ("external", "nycu-yangming", "衛武營", "衛武營"),
+            ("external", "nycu-guangfu", "衛武營音樂廳（高雄市鳳山區；3 樓入口）", "衛武營音樂廳（高雄市鳳山區；3 樓入口）"),
+            ("nycu", "nycu-guangfu", "國家戲劇院（台北市中正區中山南路21-1號）", "國家戲劇院（台北市中正區中山南路21-1號）"),
+            ("nycu", None, "新竹市圖書館", "新竹市圖書館"),
             ("nycu", None, "衛武營音樂廳", "衛武營音樂廳"),
             ("nycu", "nycu-yangming", "陽明 高雄市鳳山區活動中心", "高雄市鳳山區活動中心"),
             ("nycu", "nycu-guangfu", "光復 那羅部落", "那羅部落"),
@@ -35,8 +38,11 @@ class AttachGeoTests(unittest.TestCase):
                 self.assertEqual(build_site.place_label(event), expected)
                 self.assertEqual(build_site.calendar_location(event), expected)
 
+    def test_external_query_does_not_drop_the_city(self):
+        self.assertNotIn("公共圖書館", build_site._geo_queries("公共圖書館（高雄市鳳山區）"))
+
     def test_online_and_campus_locations_keep_their_evidence(self):
-        for campus, venue in [("online", "衛武營直播"), ("nycu-guangfu", "光復校區 活動中心"),
+        for campus, venue in [("online", "衛武營直播"), ("nycu-yangming", "臺北市北投區陽明校區"), ("nycu-guangfu", "光復校區 活動中心"),
                               ("nycu-boai", "博愛校區；高雄市文化中心")]:
             event = dict(id="fixture", school="nycu", campus=campus, venue=venue)
             build_site.infer_campus([event], {})
