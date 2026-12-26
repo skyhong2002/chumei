@@ -331,6 +331,18 @@ def load_venues():
     return rows
 
 
+# 明確的校外場館、非本站校區所在縣市優先於名錄和抽取結果。
+# LIFE 會在場地前加上來源的校區欄。多地點記錄保留原判斷。
+_OFF_CAMPUS = re.compile(
+    r"衛武營|那羅(?:部落|泰雅文苑)|新竹縣尖石鄉|高雄市|桃園市|[臺台][中南]市|基隆市|新北市|"
+    r"嘉義[市縣]|苗栗縣|彰化縣|南投縣|雲林縣|屏東縣|宜蘭縣|花蓮縣|[臺台]東縣|澎湖縣|金門縣|連江縣")
+_LIFE_PREFIX = re.compile(r"^(?:陽明|光復|博愛)\s+")
+
+
+def off_campus_venue(venue):
+    return not re.search(r"[;；]", venue) and _OFF_CAMPUS.search(venue)
+
+
 # 校區判定規則（依序，先命中先贏）：
 #   1. 場地字串明講校區：陽明校區／YM Campus／山下 → 陽明；光復校區／Guangfu／交大校區 → 光復；博愛校區 → 博愛。
 #   2. 主辦單位在名錄裡有校區（陽明分會、陽明○○社、交大○○系學會⋯）：
@@ -346,14 +358,17 @@ def infer_campus(events, sid_to_entry):
     """回傳 (改動數, 明細)；明細供 build log 追蹤。"""
     changed = []
     for e in events:
-        if e.get("school") not in ("nycu", "both"):
-            continue
         before = e.get("campus")
-        if before in ("online", "other"):
+        if before == "online":
             continue
         venue = e.get("venue") or ""
         after = before
-        if _VENUE_YANGMING.search(venue):
+        if off_campus_venue(venue):
+            after = "other"
+            e["venue"] = _LIFE_PREFIX.sub("", venue.strip())
+        elif before == "other" or e.get("school") not in ("nycu", "both"):
+            continue
+        elif _VENUE_YANGMING.search(venue):
             after = "nycu-yangming"
         elif _VENUE_GUANGFU.search(venue):
             after = "nycu-guangfu"
@@ -397,6 +412,11 @@ def attach_geo(events, venues):
             venue = ""
             e.pop("geo", None)  # Never retain a precise marker for an unknown venue.
         campus = e.get("campus")
+        if campus == "other" and off_campus_venue(venue):
+            # 避免「圖書館」等泛稱被配回校內；下游仍可查校外座標。
+            if not (e.get("geo") or {}).get("external"):
+                e.pop("geo", None)
+            continue
         if campus in ("online",):
             continue
         hit = None
