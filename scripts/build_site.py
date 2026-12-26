@@ -341,8 +341,14 @@ _LOCAL_CITY = re.compile(r"[臺台]北市|新竹市")
 
 
 def off_campus_venue(venue, campus):
-    if re.search(r"[;；]", re.sub(r"[（(].*?[）)]", "", venue)):
-        return False
+    depth = 0
+    for char in venue:
+        if char in "(（":
+            depth += 1
+        elif char in ")）":
+            depth = max(0, depth - 1)
+        elif not depth and char in ";；":
+            return False
     city = _LOCAL_CITY.search(venue)
     return bool(_OFF_CAMPUS.search(venue) or
                 (city and city.group().replace("台", "臺") != CAL_CITY.get(campus)))
@@ -417,12 +423,7 @@ def attach_geo(events, venues):
             venue = ""
             e.pop("geo", None)  # Never retain a precise marker for an unknown venue.
         campus = e.get("campus")
-        if campus == "other" and off_campus_venue(venue, campus):
-            # 避免「圖書館」等泛稱被配回校內；下游仍可查校外座標。
-            if not (e.get("geo") or {}).get("external"):
-                e.pop("geo", None)
-            continue
-        if campus in ("online",):
+        if campus == "online":
             continue
         hit = None
         if venue and campus in CAMPUS_GEO:
@@ -430,7 +431,16 @@ def attach_geo(events, venues):
             # 缺少本校區登錄時寧可退回校區中心，也不能被另一校區唯一登錄的泛稱帶走。
             hit = match(venue, [v for v in venues if v["campus"] == campus])
         elif venue:
-            hit = match(venue, venues)
+            candidates = venues
+            if off_campus_venue(venue, campus):
+                # 保留已登錄的校外場館。校內須同時符合城市和具校名的別稱。
+                candidates = [v for v in venues if v["campus"] == "other" or (
+                    not off_campus_venue(venue, v["campus"]) and
+                    any(key in venue and re.search("清大|清華大學|交大|交通大學|陽明大學", key)
+                        for key in [v["name"], *v["aliases"]]))]
+                if not (e.get("geo") or {}).get("external"):
+                    e.pop("geo", None)
+            hit = match(venue, candidates)
             if hit and hit["campus"] in CAMPUS_LABEL and hit["campus"] != "online":
                 e["campus"] = hit["campus"]
         if hit:
