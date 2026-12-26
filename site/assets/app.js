@@ -1926,8 +1926,21 @@
     foot.querySelector(".sheet-done").addEventListener("click", close);
     backdrop.addEventListener("click", close);
     if (onClear) foot.querySelector(".sheet-clear").addEventListener("click", onClear);
-    details.addEventListener("keydown", function (event) { if (event.key === "Escape" && details.open) { event.preventDefault(); close(); } });
-    details.addEventListener("toggle", function () { document.body.classList.toggle("sheet-open", details.open); });
+    // 手機上面板蓋住整頁：焦點留在面板內。Escape 不論焦點在哪都能關，關閉後回到「更多篩選」
+    var modal = window.matchMedia("(max-width: 700px)");
+    document.addEventListener("keydown", function (event) {
+      if (!details.open || document.querySelector(".search-ov")) return;
+      if (event.key === "Escape") { event.preventDefault(); close(); }
+      else if (modal.matches) keepDialogFocus(panel, event);
+    });
+    details.addEventListener("toggle", function () {
+      document.body.classList.toggle("sheet-open", details.open);
+      if (!details.open || !modal.matches) { panel.removeAttribute("role"); panel.removeAttribute("aria-modal"); return; }
+      panel.setAttribute("role", "dialog");
+      panel.setAttribute("aria-modal", "true");
+      panel.setAttribute("aria-label", "篩選");
+      if (!panel.contains(document.activeElement)) head.querySelector("button").focus({ preventScroll: true });
+    });
     return { done: function (text) { foot.querySelector(".sheet-done").textContent = text; } };
   }
 
@@ -3120,7 +3133,7 @@
       return '<div class="empty-state"><p class="empty-state-title">找不到符合「' + esc(state.q) + '」的活動</p>' +
         '<p class="empty-state-body">換個關鍵字試試，或清除搜尋、看目前條件下的所有活動。</p>' +
         '<div class="empty-state-actions"><a class="btn btn-primary" href="' + esc(clear.charAt(0) === "?" ? location.pathname + clear : clear) + '">清除搜尋</a>' +
-        (state.time !== "all" ? '<a class="btn" href="' + esc(location.pathname + stateUrl({ time: "all" })) + '">在已結束的活動裡找</a>' : "") +
+        (state.time !== "all" ? '<a class="btn" href="' + esc(location.pathname + stateUrl({ time: "all", from: "", to: "" })) + '">在已結束的活動裡找</a>' : "") +
         "</div></div>";
     }
 
@@ -3720,6 +3733,11 @@
     try { return JSON.parse(localStorage.getItem("push-prefs") || "null") || {}; } catch (e) { return {}; }
   }
   function writePrefs(p) { try { localStorage.setItem("push-prefs", JSON.stringify(p)); } catch (e) {} }
+  // 換掉追蹤名單前，先把目前隱含的範圍寫下來：名單清空後仍是「只看追蹤單位」，不會變成全部
+  function setOrgs(p, orgs) {
+    if (!p.mode && !(p.rules || []).length && (p.orgs || []).length && !orgs.length) p.mode = "following";
+    p.orgs = orgs;
+  }
   function isFollowed(id) {
     return (readPrefs().orgs || []).some(function (o) { return String(o.id) === String(id); });
   }
@@ -3742,10 +3760,13 @@
         return fetch("/push/subscribe", {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ subscription: sub.toJSON(), prefs: p })
+        }).then(function (r) {
+          if (!r.ok) throw new Error("push sync refused");
+          window.dispatchEvent(new CustomEvent("chumei-follow-change", { detail: { pushSynced: true } }));
         });
-      }).then(function () {
-        window.dispatchEvent(new CustomEvent("chumei-follow-change", { detail: { pushSynced: true } }));
-      }).catch(function () {});
+      }).catch(function () {
+        window.dispatchEvent(new CustomEvent("chumei-push-unsaved"));
+      });
     }, 500);
   }
 
@@ -3779,7 +3800,7 @@
     followSummary = data.summary || followSummary;
     if (replaceLocal && authenticated && Array.isArray(data.following)) {
       var p = readPrefs();
-      p.orgs = data.following;
+      setOrgs(p, data.following);
       writePrefs(p);
       syncPushServer();
     }
@@ -3849,7 +3870,7 @@
     p.orgs = p.orgs || [];
     var i = p.orgs.findIndex(function (o) { return String(o.id) === String(id); });
     var followed;
-    if (i >= 0) { p.orgs.splice(i, 1); followed = false; }
+    if (i >= 0) { setOrgs(p, p.orgs.filter(function (o, at) { return at !== i; })); followed = false; }
     else { p.orgs.push({ id: isNaN(+id) ? id : +id, name: name }); followed = true; }
     writePrefs(p); syncPushServer(); refresh();
     updateAccountFollow(id, name, followed);

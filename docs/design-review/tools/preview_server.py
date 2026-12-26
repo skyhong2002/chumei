@@ -58,7 +58,8 @@ def seed(store, submissions):
         store.set_user_event(user['id'], event['id'], True)
     for name, rule in (('清大演講與工作坊', {'school': 'nthu', 'categories': ['talk', 'workshop']}),
                        ('追蹤的單位', {'school': 'all', 'followed': True})):
-        store.create_saved_feed(user['id'], name, auth_server._normalize_feed_rule(rule))
+        if name not in {feed['name'] for feed in store.saved_feeds_for_user(user['id'])}:  # restarts reuse the database
+            store.create_saved_feed(user['id'], name, auth_server._normalize_feed_rule(rule))
 
     public = store.get_or_create_user('google', 'preview-public', 'zhu.chen@example.com', display_name='陳小竹')
     store.update_profile(public['id'], '陳小竹', 'zhu_chen', True)
@@ -66,6 +67,10 @@ def seed(store, submissions):
         store.set_user_follow(public['id'], entry['id'], entry['name'], True)
     for event in upcoming[2:6]:
         store.set_user_event(public['id'], event['id'], True)
+
+    # A second public profile, so desktop and phone checks can change consent at the same time.
+    second = store.get_or_create_user('google', 'preview-public-2', 'mei.li@example.com', display_name='李小梅')
+    store.update_profile(second['id'], '李小梅', 'li_mei', True)
 
     fresh = store.get_or_create_user('google', 'preview-new', 'new.user@example.com', display_name='新同學')
     store.update_profile(fresh['id'], '新同學', 'new_user', False)
@@ -82,7 +87,7 @@ def seed(store, submissions):
             row = row.get('submission', row)
             if status != 'pending':
                 submissions.update(row['id'], status, reason, **({'event_url': link} if link else {}))
-    return {'in': store.create_session(user['id']), 'new': store.create_session(fresh['id']), 'public': store.create_session(public['id'])}
+    return {'in': store.create_session(user['id']), 'new': store.create_session(fresh['id']), 'public': store.create_session(public['id']), 'public2': store.create_session(second['id'])}
 
 
 def fictional_contributions():

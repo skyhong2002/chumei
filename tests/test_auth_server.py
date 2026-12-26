@@ -1173,7 +1173,9 @@ class AuthServerTests(unittest.TestCase):
             "/auth/profile", data={"display_name": "Sky", "handle": "no-dash"},
             follow_redirects=False,
         )
-        self.assertEqual(bad.headers["location"], "/account/?profile=bad_handle")
+        # The form left the public box unticked: the handle is refused, the withdrawal is not.
+        self.assertEqual(bad.headers["location"], "/account/?profile=bad_handle&hidden=1")
+        self.assertEqual(self._anonymous("/@sky_01"), 404)
         self.client.cookies.clear()
         self._google_login()
         taken = self.client.post(
@@ -1181,6 +1183,48 @@ class AuthServerTests(unittest.TestCase):
             follow_redirects=False,
         )
         self.assertEqual(taken.headers["location"], "/account/?profile=handle_taken")
+
+    def test_withdrawing_public_profile_applies_even_when_the_form_is_rejected(self):
+        self._login()
+        self._save_profile("Owner", "taken_01")
+        self.client.cookies.clear()
+        self._google_login()
+        for name, handle, code in (("Mei", "taken_01", "handle_taken"), ("Mei", "no-dash", "bad_handle"), (" ", "mei_01", "bad_name")):
+            with self.subTest(code=code):
+                self.assertEqual(self._save_profile("Mei", "mei_01", public="1"), "/account/?profile=ok")
+                self.assertEqual(self._anonymous("/@mei_01"), 200)
+                self.assertEqual(self._save_profile(name, handle), f"/account/?profile={code}&hidden=1")
+                self.assertEqual(self._anonymous("/@mei_01"), 404)
+                for path in (f"/account/?profile={code}&hidden=1", "/account/"):  # first answer, then a reload
+                    self.assertNotRegex(self.client.get(path).text, r'name="public" value="1" checked')
+                self.assertIn("個人頁已經先改為不公開", self.client.get(f"/account/?profile={code}&hidden=1").text)
+                self.assertEqual(self._save_profile("Mei", "mei_01"), "/account/?profile=ok")
+                self.assertEqual(self._anonymous("/@mei_01"), 404)
+
+    def test_rejected_form_neither_publishes_nor_hides_against_the_choice(self):
+        self._login()
+        self._save_profile("Owner", "taken_01")
+        self.client.cookies.clear()
+        self._google_login()
+        self._save_profile("Mei", "mei_01")
+        self.assertEqual(self._save_profile("Mei", "taken_01", public="1"), "/account/?profile=handle_taken")
+        self.assertEqual(self._anonymous("/@mei_01"), 404)  # consent needs the whole form to pass
+        self._save_profile("Mei", "mei_01", public="1")
+        self.assertEqual(self._save_profile("Mei", "taken_01", public="1"), "/account/?profile=handle_taken")
+        self.assertEqual(self._anonymous("/@mei_01"), 200)  # still ticked: nothing was withdrawn
+        self.assertNotIn("先改為不公開", self.client.get("/account/?profile=handle_taken&hidden=1").text)
+
+    def _save_profile(self, name, handle, **extra):
+        return self.client.post("/auth/profile", data={"display_name": name, "handle": handle, **extra},
+                                follow_redirects=False).headers["location"]
+
+    def _anonymous(self, path):
+        cookies = dict(self.client.cookies)
+        self.client.cookies.clear()
+        try:
+            return self.client.get(path).status_code
+        finally:
+            self.client.cookies.update(cookies)
 
     def test_calendar_feed_is_private_and_rotatable(self):
         self._login()

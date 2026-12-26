@@ -39,6 +39,7 @@ button.btn.btn-primary{background:var(--color-action-primary)}
 .push-foot{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0 0}
 .push-card [hidden],.notify-recommended[hidden]{display:none!important}
 .notify-steps{display:flex;flex-direction:column}.notify-steps.is-settled .push-card{order:-1}
+.push-unsaved{margin:0 0 14px;padding:12px 14px;border-radius:12px;background:var(--color-warning-surface);color:var(--color-text-primary);font-size:.92rem}.push-unsaved[hidden]{display:none}.push-unsaved p{margin:0 0 10px}.push-unsaved>div{display:flex;flex-wrap:wrap;gap:8px}.push-unsaved .btn{min-height:44px}
 .push-saved{font-size:.85rem;color:var(--color-text-brand)}
 .fchip .x{margin-left:6px;opacity:.6}
 .notify-settings-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:12px}
@@ -91,8 +92,12 @@ button.btn.btn-primary{background:var(--color-action-primary)}
 <section class="notify-settings-card" aria-labelledby="notify-settings-title">
   <header class="notify-settings-head">
     <h2 id="notify-settings-title"><span class="step-no">1</span>你想收到什麼？</h2>
-    <span class="push-saved" id="pp-saved" hidden>設定已儲存 ✓</span>
+    <span class="push-saved" id="pp-saved" role="status" hidden>設定已儲存 ✓</span>
   </header>
+  <div class="push-unsaved" id="pp-unsaved" role="alert" hidden>
+    <p><strong>這次的變更還沒儲存</strong><span id="pp-unsaved-why"></span>。通知仍照原本的設定發送。</p>
+    <div><button class="btn btn-primary" type="button" id="pp-retry">再存一次</button><button class="btn" type="button" id="pp-discard">改回原本的設定</button></div>
+  </div>
   <fieldset class="notify-mode-list" aria-label="通知範圍">
     <label class="notify-mode"><input type="radio" name="notify-mode" value="following"><span><strong>只看追蹤單位 <span class="notify-recommended">推薦</span></strong><small>只通知你已追蹤的主辦單位</small></span></label>
     <label class="notify-mode"><input type="radio" name="notify-mode" value="all"><span><strong>所有新活動</strong><small>每筆新收錄活動都通知</small></span></label>
@@ -196,8 +201,12 @@ button.btn.btn-primary{background:var(--color-action-primary)}
   try{var st=JSON.parse(localStorage.getItem("push-prefs")||"null"); if(st) prefs=Object.assign(prefs,st);}catch(e){}
 
   function post(url,body){
+    // 伺服器拒絕（429、登入失效…）或回應讀不懂都算失敗，呼叫端才不會把它當成已儲存
     return fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})
-      .then(function(r){return r.json()});
+      .then(function(r){return r.json().catch(function(){return {};}).then(function(data){
+        if(!r.ok||data.ok===false)throw new Error(data.error||"伺服器暫時沒有回應");
+        return data;
+      });});
   }
   function b64ToU8(s){
     var pad="=".repeat((4-s.length%4)%4), raw=atob((s+pad).replace(/-/g,"+").replace(/_/g,"/"));
@@ -218,22 +227,50 @@ button.btn.btn-primary{background:var(--color-action-primary)}
   function getSub(){
     return navigator.serviceWorker.register("/sw.js").then(function(reg){return reg.pushManager.getSubscription();});
   }
+  function keepLocal(){try{localStorage.setItem("push-prefs",JSON.stringify(prefs));}catch(e){}}
+  // 還沒送到伺服器的變更會留下記號：重新載入後仍看得到，可以再存一次或放棄
+  var UNSAVED="push-prefs-unsaved", dirty=false, sending=false;
+  // 只把通知範圍寫回本機；追蹤名單以帳號與本機為準，不拿伺服器上可能較舊的那份覆蓋
+  function keepRange(){
+    try{
+      var local=JSON.parse(localStorage.getItem("push-prefs")||"null")||{};
+      local.mode=prefs.mode;local.rules=prefs.rules;
+      localStorage.setItem("push-prefs",JSON.stringify(local));
+    }catch(e){}
+  }
+  function mark(on){try{if(on)localStorage.setItem(UNSAVED,"1");else localStorage.removeItem(UNSAVED);}catch(e){}}
+  function hasUnsaved(){try{return localStorage.getItem(UNSAVED)==="1";}catch(e){return false;}}
+  function showUnsaved(on,reason){
+    mark(on);
+    $("pp-unsaved").hidden=!on;
+    if(on)savedEl.hidden=true;
+    if(reason)$("pp-unsaved-why").textContent="（"+reason+"）";
+  }
+  function send(){
+    if(sending||!dirty)return;
+    sending=true;dirty=false;$("pp-retry").disabled=true;
+    getSub().then(function(sub){
+      if(!sub)throw new Error("這台裝置的推播已經關閉");
+      return post("/push/subscribe",{subscription:sub.toJSON(),prefs:prefs});
+    }).then(function(){return true;},function(err){return err;}).then(function(result){
+      sending=false;$("pp-retry").disabled=false;
+      if(dirty){send();return;}  // 送出期間又改了：以最後一次的結果為準
+      if(result!==true){showUnsaved(true,result.message);return;}
+      showUnsaved(false);
+      savedEl.hidden=false;
+      clearTimeout(savedTimer);
+      savedTimer=setTimeout(function(){savedEl.hidden=true;},1800);
+    });
+  }
   function save(){
-    try{localStorage.setItem("push-prefs",JSON.stringify(prefs));}catch(e){}
+    keepLocal();
     if(window.chumeiFollow) window.chumeiFollow.refresh();
     if(!subscribed)return;
+    dirty=true;mark(true);  // 伺服器確認後才清掉；這段時間重新載入也不會無聲遺失
     clearTimeout(saveTimer);
-    saveTimer=setTimeout(function(){
-      getSub().then(function(sub){
-        if(!sub)return;
-        return post("/push/subscribe",{subscription:sub.toJSON(),prefs:prefs}).then(function(){
-          savedEl.hidden=false;
-          clearTimeout(savedTimer);
-          savedTimer=setTimeout(function(){savedEl.hidden=true;},1800);
-        });
-      }).catch(function(){});
-    },600);
+    saveTimer=setTimeout(send,600);
   }
+  window.addEventListener("chumei-push-unsaved",function(){if(subscribed)showUnsaved(true);});
   // 條件維度：標籤與值和 /events/ 篩選一致
   var DIMS = [
     { k:"schools",  label:"學校", not:false,
@@ -499,10 +536,13 @@ button.btn.btn-primary{background:var(--color-action-primary)}
     var count=$("notify-follow-count");
     if(count) count.textContent="（"+(prefs.orgs||[]).length+"）";
   }
-  window.addEventListener("chumei-follow-change",function(){
-    try{var s=JSON.parse(localStorage.getItem("push-prefs")||"null"); if(s) prefs.orgs=s.orgs||[];}catch(e){}
-    // 還沒自己選過範圍時，有追蹤單位就用推薦的「只看追蹤單位」
-    if(!modeChosen&&!subscribed&&!prefs.rules.length){ prefs.mode=(prefs.orgs||[]).length?"following":"all"; renderMode(); }
+  window.addEventListener("chumei-follow-change",function(event){
+    // 追蹤同步會送出整份本機設定，成功就代表先前沒存成的變更也送到了
+    if(event.detail&&event.detail.pushSynced&&!dirty&&!sending) showUnsaved(false);
+    try{var s=JSON.parse(localStorage.getItem("push-prefs")||"null"); if(s&&Array.isArray(s.orgs)) prefs.orgs=s.orgs;}catch(e){}  // 本機沒有名單不等於名單是空的
+    // 還沒自己選過範圍時，有追蹤單位就用推薦的「只看追蹤單位」。只會縮小：清空名單不會自動放寬成全部
+    if(!modeChosen&&!subscribed&&!prefs.rules.length&&(prefs.orgs||[]).length) prefs.mode="following";
+    renderMode();
     renderOrgs(); renderPreview();
   });
   function renderMode(){
@@ -536,10 +576,21 @@ button.btn.btn-primary{background:var(--color-action-primary)}
   $("np-add").addEventListener("click",function(){ prefs.mode="custom"; prefs.rules.push(emptyRule()); $("notify-advanced").open=true; changed(); });
 
   var eventsLoaded=false;
+  function mainReady(){
+    return new Promise(function(done){
+      if(window.chumeiEventActive||document.readyState!=="loading")done();
+      else document.addEventListener("DOMContentLoaded",done,{once:true});
+    });
+  }
   fetch("/data/events-index.json").then(function(r){return r.json()}).then(function(d){
     // 和活動總覽「未來全部」同一個口徑：還沒結束的都算，數字才對得起來
-    upcoming=(d.events||[]).filter(function(e){ return window.chumeiEventActive?window.chumeiEventActive(e):true; });
-    eventsLoaded=true; catOptsCache=null; renderAll();
+    // 判斷規則在主程式裡：資料先到就等主程式執行完再算，不先把已結束的算進去
+    return mainReady().then(function(){
+      upcoming=(d.events||[]).filter(window.chumeiEventActive||function(e){
+        return Date.parse(e.end_at||e.start_at)>=Date.now();  // 主程式載入失敗時的保守算法
+      });
+      eventsLoaded=true; catOptsCache=null; renderAll();
+    });
   }).catch(function(){ eventsLoaded=true; renderAll(); });
   renderAll();
 
@@ -590,6 +641,7 @@ button.btn.btn-primary{background:var(--color-action-primary)}
     }).then(function(res){
       if(!res.ok)throw new Error(res.error||"server");
       uiSubscribed();
+      keepRange();showUnsaved(false);
       setStatus("推播已開啟 ✅ 剛剛應該有收到一則歡迎通知。"+(res.linked?" 這台裝置已綁定你的竹梅帳號。":""),true);
       showLinked(res.linked);
     }).catch(function(err){
@@ -604,7 +656,8 @@ button.btn.btn-primary{background:var(--color-action-primary)}
   }
   function disable(){
     getSub().then(function(sub){
-      if(sub){post("/push/unsubscribe",{endpoint:sub.endpoint});return sub.unsubscribe();}
+      showUnsaved(false);
+      if(sub){post("/push/unsubscribe",{endpoint:sub.endpoint}).catch(function(){});return sub.unsubscribe();}
     }).then(uiUnsubscribed).catch(uiUnsubscribed);
   }
   toggle.addEventListener("click",enable);
@@ -613,7 +666,9 @@ button.btn.btn-primary{background:var(--color-action-primary)}
     getSub().then(function(sub){
       if(!sub)return;
       testBtn.querySelector(".fchip-label").textContent="已送出⋯";
-      post("/push/test",{endpoint:sub.endpoint}).then(function(){
+      post("/push/test",{endpoint:sub.endpoint}).then(function(){},function(){
+        testBtn.querySelector(".fchip-label").textContent="沒有送出，請稍後再試";
+      }).then(function(){
         setTimeout(function(){testBtn.querySelector(".fchip-label").textContent="發送測試通知";},1500);
       });
     });
@@ -635,16 +690,21 @@ button.btn.btn-primary{background:var(--color-action-primary)}
   fetch("/auth/me",{credentials:"same-origin"}).then(function(r){return r.json()}).then(function(me){
     if(!subscribed) showLinked(!!(me&&me.authenticated),true);
   }).catch(function(){});
-  getSub().then(function(sub){
-    if(!sub)return;
-    return post("/push/status",{endpoint:sub.endpoint}).then(function(res){
-      if(res.ok&&res.subscribed){
-        if(res.prefs){prefs=Object.assign(prefs,res.prefs);prefs.rules=(prefs.rules||[]).map(normRule);renderAll();}
+  function restore(){
+    return getSub().then(function(sub){
+      if(!sub)return;
+      return post("/push/status",{endpoint:sub.endpoint}).then(function(res){
+        if(!res.subscribed)return;
+        if(hasUnsaved())showUnsaved(true);  // 保留使用者上次的選擇，等他決定
+        else if(res.prefs){prefs=Object.assign(prefs,res.prefs);prefs.rules=(prefs.rules||[]).map(normRule);keepRange();renderAll();}
         uiSubscribed();
         showLinked(res.linked);
-      }
-    });
-  }).catch(function(){});
+      });
+    }).catch(function(){});
+  }
+  $("pp-retry").addEventListener("click",function(){dirty=true;send();});
+  $("pp-discard").addEventListener("click",function(){showUnsaved(false);restore();});
+  restore();
 })();
 </script>
 </main><footer class="site-footer">

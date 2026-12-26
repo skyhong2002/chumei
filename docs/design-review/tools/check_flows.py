@@ -336,16 +336,236 @@ async def account_delete(page, size):
     assert not await page.locator('input[name="public"]').is_checked(), 'profile must stay private by default'
 
 
-@flow('account: withdrawing the public profile survives a rejected handle', session='public', sizes=('desktop',))
-async def consent_survives(page, size):
+async def anonymous_status(page, handle):
+    """What a visitor without a session really gets."""
+    context = await page.context.browser.new_context()
+    try:
+        return (await context.request.get(re.match(r'https?://[^/]+', page.url)[0] + f'/@{handle}')).status
+    finally:
+        await context.close()
+
+
+async def withdraw_consent(page, size, how):
+    session, handle = ('public', 'zhu_chen') if size == 'desktop' else ('public2', 'li_mei')
+    tokens = json.loads(Path(sys.argv[sys.argv.index('--session-file') + 1]).read_text())
+    if how == 'no storage':
+        await page.add_init_script("Storage.prototype.setItem = function () { throw new DOMException('full', 'QuotaExceededError'); }")
+    await page.goto('/')
+    await page.context.add_cookies([{'name': 'chumei_session', 'value': tokens[session], 'url': page.url}])
+    consent, save = page.locator('input[name="public"]'), page.locator('.account-profile-form[data-keep] button[type="submit"]')
+
+    async def submit(public, name):
+        await page.fill('input[name="handle"]', name)
+        await consent.set_checked(public)
+        await save.click()
+
     await page.goto('/account/')
-    consent = page.locator('input[name="public"]')
-    await expect(consent).to_be_checked()
-    await consent.uncheck()
-    await page.fill('input[name="handle"]', 'mei_lin')
-    await page.locator('.account-profile-form button.btn-primary').click()
+    await submit(True, handle)
+    await expect(page.locator('.account-alert.ok')).to_be_visible()
+    assert await anonymous_status(page, handle) == 200
+    await submit(False, 'mei_lin')  # taken
     await expect(page.locator('#handle-error')).to_be_visible()
+    if how == 'reload':
+        await page.reload()
     await expect(consent).not_to_be_checked()
+    await page.fill('input[name="handle"]', handle)  # only the handle is corrected; consent is left as shown
+    await save.click()
+    await expect(page.locator('.account-alert.ok')).to_be_visible()
+    assert await anonymous_status(page, handle) == 404, 'the profile is public again'
+    await submit(True, handle)  # an explicit opt-in still works
+    await expect(page.locator('.account-alert.ok')).to_be_visible()
+    assert await anonymous_status(page, handle) == 200
+
+
+@flow('fix1 consent: withdrawn, handle rejected, corrected')
+async def consent_direct(page, size):
+    await withdraw_consent(page, size, 'direct')
+
+
+@flow('fix1 consent: withdrawn, handle rejected, page reloaded, corrected')
+async def consent_reload(page, size):
+    await withdraw_consent(page, size, 'reload')
+
+
+@flow('fix1 consent: withdrawn with browser storage unavailable')
+async def consent_no_storage(page, size):
+    await withdraw_consent(page, size, 'no storage')
+
+
+ONE_FOLLOW = "if (!localStorage.getItem('push-prefs')) localStorage.setItem('push-prefs', JSON.stringify({orgs: [{id: 47, name: '陽明交大藝文中心'}]}))"
+
+
+@flow('fix2 notify: removing the last followed unit never widens the range', push='off')
+async def last_follow(page, size):
+    await page.add_init_script(ONE_FOLLOW)
+    await page.goto('/notify/')
+    await expect(page.locator('input[value="following"]')).to_be_checked()
+    await expect(page.locator('#np-preview b').nth(2)).not_to_have_text('0')
+    await page.locator('#pp-orgs .fchip').click()
+    await expect(page.locator('#notify-follow-count')).to_have_text('（0）')
+    for _ in range(2):
+        await expect(page.locator('input[value="following"]')).to_be_checked()
+        await expect(page.locator('#np-preview')).to_contain_text('先新增追蹤單位')
+        await expect(page.locator('#np-preview b').nth(2)).to_have_text('0')
+        await page.reload()
+    await page.locator('input[value="all"]').check()  # the reader's own choice is respected and kept
+    await page.reload()
+    await expect(page.locator('input[value="all"]')).to_be_checked()
+
+
+@flow('fix2 notify: a subscribed device keeps its range when the last unit goes', push='on')
+async def last_follow_subscribed(page, size):
+    sent = []
+
+    async def subscribe(route):
+        sent.append(route.request.post_data_json['prefs'])
+        await route.fulfill(json={'ok': True})
+    await page.route('**/push/subscribe', subscribe)
+    await page.route('**/push/status', lambda route: route.fulfill(json={'ok': True, 'subscribed': True, 'prefs': {'mode': 'following', 'orgs': [{'id': 47, 'name': '陽明交大藝文中心'}], 'rules': []}}))
+    await page.add_init_script(ONE_FOLLOW)
+    await page.goto('/notify/')
+    await expect(page.locator('#push-state-title')).to_have_text('推播已開啟')
+    await page.locator('#pp-orgs .fchip').click()
+    await page.wait_for_timeout(1500)
+    assert sent and sent[-1]['orgs'] == [] and sent[-1].get('mode') == 'following', sent
+
+
+@flow('fix3 events: "look in finished events" drops the dates and keeps the words')
+async def finished_search(page, size):
+    await open_events(page, '/events/?from=2026-11-16&to=2026-11-22&q=民俗節慶學術座談')
+    await page.locator('.empty-state a', has_text='在已結束的活動裡找').click()
+    await expect(page.locator('.evr-title')).to_have_count(3)
+    await expect(page.locator('#search')).to_have_value('民俗節慶學術座談')
+    await expect(page).not_to_have_url(re.compile('from=|to='))
+
+
+async def slow(page, pattern, ms=750):
+    async def handle(route):
+        await asyncio.sleep(ms / 1000)
+        await route.continue_()
+    await page.route(pattern, handle)
+
+
+async def counted(page):
+    await page.goto('/notify/')
+    await expect(page.locator('#np-preview b').nth(1)).to_be_visible()
+    await page.wait_for_timeout(1000)
+    assert await page.locator('#np-preview b').nth(1).inner_text() == '235', await page.locator('#np-preview').inner_text()
+
+
+@flow('fix4 notify: event data arrives before the main script')
+async def data_first(page, size):
+    await slow(page, '**/assets/app.js*')
+    await counted(page)
+
+
+@flow('fix4 notify: the main script arrives before event data')
+async def script_first(page, size):
+    await slow(page, '**/data/events-index.json')
+    await counted(page)
+
+
+@flow('fix5 notify: a refused save is not reported as saved and can be recovered', push='on')
+async def refused_save(page, size):
+    server = {'prefs': {'mode': 'following', 'orgs': [{'id': 47, 'name': '陽明交大藝文中心'}], 'rules': []}, 'refuse': True}
+
+    async def subscribe(route):
+        if server['refuse']:
+            return await route.fulfill(status=429, json={'ok': False, 'error': '請稍後再試'})
+        server['prefs'] = route.request.post_data_json['prefs']
+        await route.fulfill(json={'ok': True, 'prefs': server['prefs']})
+    await page.route('**/push/subscribe', subscribe)
+    await page.route('**/push/status', lambda route: route.fulfill(json={'ok': True, 'subscribed': True, 'prefs': server['prefs']}))
+    saved, unsaved = page.locator('#pp-saved'), page.locator('#pp-unsaved')
+    await page.goto('/notify/')
+    await expect(page.locator('#push-state-title')).to_have_text('推播已開啟')
+    await expect(page.locator('input[value="following"]')).to_be_checked()
+    await page.locator('input[value="all"]').check()
+    await page.wait_for_timeout(1000)
+    assert not await saved.is_visible(), 'a refused save says it was saved'
+    await expect(unsaved).to_contain_text('還沒儲存')
+    await page.reload()  # the choice and the warning both survive
+    await expect(unsaved).to_be_visible()
+    await expect(page.locator('input[value="all"]')).to_be_checked()
+    server['refuse'] = False
+    await unsaved.locator('#pp-retry').click()
+    await expect(saved).to_be_visible()
+    await expect(unsaved).to_be_hidden()
+    assert server['prefs']['mode'] == 'all' and [o['id'] for o in server['prefs']['orgs']] == [47], server['prefs']
+    await page.reload()
+    await expect(page.locator('#push-state-title')).to_have_text('推播已開啟')
+    await expect(page.locator('input[value="all"]')).to_be_checked()
+    await expect(unsaved).to_be_hidden()
+    server['refuse'] = True  # and the reader may give up the change instead
+    await page.locator('input[value="following"]').check()
+    await expect(unsaved).to_be_visible()
+    await unsaved.locator('#pp-discard').click()
+    await expect(page.locator('input[value="all"]')).to_be_checked()
+    await expect(unsaved).to_be_hidden()
+
+
+@flow('fix5 notify: reloading before the save is confirmed does not lose the change', push='on')
+async def reload_during_save(page, size):
+    prefs = {'mode': 'following', 'orgs': [{'id': 47, 'name': '陽明交大藝文中心'}], 'rules': []}
+    await page.route('**/push/status', lambda route: route.fulfill(json={'ok': True, 'subscribed': True, 'prefs': prefs}))
+    await page.goto('/notify/')
+    await expect(page.locator('input[value="following"]')).to_be_checked()
+    kept = await page.evaluate("JSON.parse(localStorage.getItem('push-prefs'))")
+    assert kept['mode'] == 'following' and not kept.get('orgs'), f'only the range may be written back: {kept}'
+    await page.wait_for_timeout(500)
+    await expect(page.locator('#notify-follow-count')).to_have_text('（1）')  # and the device keeps its units
+    await page.locator('input[value="all"]').check()
+    await page.reload()
+    await expect(page.locator('#pp-unsaved')).to_be_visible()
+    await expect(page.locator('input[value="all"]')).to_be_checked()
+
+
+async def sheet_keyboard(page, path, details):
+    await page.goto(path)
+    summary = page.locator(f'{details} > summary')
+    await page.wait_for_selector(f'{details} .sheet-done', state='attached')
+    await page.wait_for_timeout(500)
+    for leave in ('Escape', 'Enter'):
+        await summary.focus()
+        await page.keyboard.press('Enter')
+        await expect(page.locator(f'{details} .sheet-done')).to_be_visible()
+        await page.locator(f'{details} .sheet-done').focus()
+        await page.keyboard.press('Tab')
+        inside = await page.evaluate('(s) => document.querySelector(s).contains(document.activeElement)', details)
+        assert inside, 'Tab left the open panel for: ' + await page.evaluate('document.activeElement.outerHTML.slice(0, 80)')
+        await page.keyboard.press('Shift+Tab')
+        if leave == 'Enter':
+            await page.locator(f'{details} .sheet-done').focus()
+        await page.keyboard.press(leave)
+        await expect(page.locator(f'{details} .feed-filters-panel')).to_be_hidden()
+        await expect(summary).to_be_focused()
+
+
+@flow('fix6 keyboard: events filter keeps focus and closes', sizes=('mobile',))
+async def keys_events(page, size):
+    await sheet_keyboard(page, '/events/', '#more-filters')
+
+
+@flow('fix6 keyboard: calendar filter keeps focus and closes', sizes=('mobile',))
+async def keys_calendar(page, size):
+    await sheet_keyboard(page, '/calendar/', '#more-filters')
+
+
+@flow('fix6 keyboard: home filter keeps focus and closes', sizes=('mobile',))
+async def keys_home(page, size):
+    await sheet_keyboard(page, '/', '.feed-tabs-row .feed-filters')
+
+
+@flow('fix6 keyboard: Escape closes the desktop filter from anywhere', sizes=('desktop',))
+async def keys_desktop(page, size):
+    await open_events(page)
+    await page.locator('#more-filters > summary').focus()
+    await page.keyboard.press('Enter')
+    await page.locator('#more-filters .sheet-done').focus()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Escape')
+    await expect(page.locator('#more-filters .feed-filters-panel')).to_be_hidden()
+    await expect(page.locator('#more-filters > summary')).to_be_focused()
 
 
 @flow('submit: wrong link is rejected before sending', session='in')
@@ -434,6 +654,7 @@ async def run_one(browser, base, tokens, item, size_name, failures):
 
 async def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument('--tabs', type=int, default=3)
     parser.add_argument('--only', help='run flows whose name contains this text')
     parser.add_argument('base')
     parser.add_argument('--session-file', type=Path, required=True)
@@ -447,7 +668,7 @@ async def main():
             while queue:
                 item, size = queue.pop(0)
                 await run_one(browser, a.base.rstrip('/'), tokens, item, size, failures)
-        await asyncio.gather(*(worker() for _ in range(3)))
+        await asyncio.gather(*(worker() for _ in range(a.tabs)))
         await browser.close()
     print(f'{len(failures)} failures')
     sys.exit(bool(failures))

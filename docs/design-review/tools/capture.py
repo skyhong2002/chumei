@@ -79,7 +79,7 @@ def push_stub(mode):
     return '''(() => {
       const mode = %r, sub = mode === 'on' ? {endpoint: 'https://push.example.com/x', toJSON() { return {endpoint: this.endpoint}; }, unsubscribe: async () => true} : null;
       const reg = {pushManager: {getSubscription: async () => sub, subscribe: async () => sub}, showNotification: async () => {}};
-      Object.defineProperty(navigator, 'serviceWorker', {configurable: true, value: {register: async () => reg, ready: Promise.resolve(reg), addEventListener() {}}});
+      Object.defineProperty(navigator, 'serviceWorker', {configurable: true, value: {register: async () => reg, getRegistration: async () => reg, ready: Promise.resolve(reg), addEventListener() {}}});
       window.PushManager = window.PushManager || function () {};
       window.Notification = function () {};
       window.Notification.permission = {on: 'granted', off: 'default', denied: 'denied'}[mode];

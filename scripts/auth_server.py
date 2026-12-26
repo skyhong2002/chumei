@@ -774,6 +774,14 @@ class AuthStore:
             )
             return "ok"
 
+    def withdraw_public_profile(self, user_id: str) -> bool:
+        """把個人頁改為不公開；回傳是否真的由公開變成不公開。"""
+        with self._connection() as conn:
+            return conn.execute(
+                "UPDATE users SET profile_public = 0, updated_at = ? WHERE id = ? AND profile_public <> 0",
+                (_now(), user_id),
+            ).rowcount > 0
+
     def user_by_handle(self, handle: str) -> dict | None:
         if not handle:
             return None
@@ -2620,6 +2628,8 @@ def create_app(
                                or request.query_params.get("profile") in OK_CODES
                                or request.query_params.get("feeds") in OK_CODES),
             }
+            if kwargs["message"] and request.query_params.get("hidden") and not user.get("profile_public"):
+                kwargs["message"] += "個人頁已經先改為不公開。"
         else:
             kwargs["return_to"] = _safe_return_to(request.query_params.get("return_to"))
         return HTMLResponse(
@@ -3174,11 +3184,15 @@ def create_app(
         handle = str(form.get("handle") or "").strip().lstrip("@").lower()
         public = str(form.get("public") or "") in {"1", "on", "true"}
         if not display_name:
-            return RedirectResponse("/account/?profile=bad_name", 303)
-        if not HANDLE_RE.fullmatch(handle) or handle in RESERVED_HANDLES:
-            return RedirectResponse("/account/?profile=bad_handle", 303)
-        outcome = store.update_profile(user["id"], display_name, handle, public)
-        return RedirectResponse(f"/account/?profile={outcome}", 303)
+            outcome = "bad_name"
+        elif not HANDLE_RE.fullmatch(handle) or handle in RESERVED_HANDLES:
+            outcome = "bad_handle"
+        else:
+            outcome = store.update_profile(user["id"], display_name, handle, public)
+        # 取消公開不等其他欄位通過：名稱或代號被退回時也立刻生效，不靠瀏覽器記住這次的勾選。
+        # 反過來，新的公開同意只有在整份表單都通過時才成立。
+        hidden = outcome != "ok" and not public and store.withdraw_public_profile(user["id"])
+        return RedirectResponse(f"/account/?profile={outcome}{'&hidden=1' if hidden else ''}", 303)
 
     async def calendar_feed(request: Request):
         token = str(request.path_params.get("token") or "")

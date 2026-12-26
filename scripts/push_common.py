@@ -244,7 +244,13 @@ def upsert_sub(subscription, prefs=None, migrate_from=None, ua="", user_id=None,
         if record is None:
             record = {"created_at": now_iso(), "prefs": normalize_prefs(prefs)}
         if prefs is not None:
-            record["prefs"] = normalize_prefs(prefs)
+            stored = record.get("prefs") or {}
+            incoming = normalize_prefs(prefs)
+            # 只同步追蹤名單、沒帶通知範圍的請求：不能因為名單空了就推成「所有新活動」。
+            if ("mode" not in prefs and not prefs.get("rules") and incoming["mode"] == "all"
+                    and stored.get("mode") in {"following", "custom"}):
+                incoming.update(mode=stored["mode"], rules=stored.get("rules") or [])
+            record["prefs"] = incoming
         record["sub"] = {"endpoint": endpoint, "keys": subscription.get("keys") or {}}
         record["updated_at"] = now_iso()
         if ua:

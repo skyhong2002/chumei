@@ -164,6 +164,18 @@ class StoreTest(unittest.TestCase):
         self.assertIsNone(pc.get_sub(self.SUB["endpoint"]))
         self.assertEqual(pc.get_sub(new_sub["endpoint"])["prefs"]["rules"][0]["keywords"], ["爵士"])
 
+    def test_follow_only_sync_never_widens_the_stored_range(self):
+        org = [{"id": 47, "name": "藝文中心"}]
+        pc.upsert_sub(self.SUB, prefs={"mode": "following", "orgs": org})
+        self.assertEqual(pc.upsert_sub(self.SUB, prefs={"orgs": []})["prefs"]["mode"], "following")
+        rules = [{"cats": ["演講"]}]
+        pc.upsert_sub(self.SUB, prefs={"mode": "custom", "orgs": org, "rules": rules})
+        kept = pc.upsert_sub(self.SUB, prefs={"orgs": []})["prefs"]
+        self.assertEqual((kept["mode"], kept["rules"][0]["cats"], kept["orgs"]), ("custom", ["演講"], []))
+        # An explicit choice still wins, and a device that never had a range keeps the old default.
+        self.assertEqual(pc.upsert_sub(self.SUB, prefs={"mode": "all", "orgs": []})["prefs"]["mode"], "all")
+        self.assertEqual(pc.upsert_sub(self.SUB, prefs={"orgs": []})["prefs"]["mode"], "all")
+
     def test_subscription_stats_are_anonymous_device_counts(self):
         pc.upsert_sub(self.SUB, prefs={})
         pc.upsert_sub(
