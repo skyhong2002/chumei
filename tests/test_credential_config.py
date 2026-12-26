@@ -12,7 +12,6 @@ from cryptography.fernet import Fernet
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import apify_contributions
 import auth_server
-import refresh_ig_cookie
 
 
 class CredentialConfigTests(unittest.TestCase):
@@ -73,11 +72,28 @@ class CredentialConfigTests(unittest.TestCase):
             self.assertEqual(auth_server._saved_feed_public_id(old_feed_token, config.feed_signing_key), "a" * 24)
             self.assertEqual(apify_contributions.decrypt_token(ciphertext), plaintext)
 
-    def test_retired_cookie_command_has_no_operational_side_effects(self):
-        with patch.object(subprocess, "Popen", side_effect=AssertionError("unexpected subprocess")), \
-             patch.object(Path, "read_text", side_effect=AssertionError("unexpected credential read")), \
-             self.assertRaisesRegex(SystemExit, "已停用"):
-            refresh_ig_cookie.main()
+    def test_instagram_has_no_authenticated_backend_or_cookie_utility(self):
+        import fetch_instagram
+        import fetch_stories
+        root = Path(__file__).resolve().parents[1]
+        self.assertFalse(hasattr(fetch_stories, "load_session"))
+        self.assertFalse(hasattr(fetch_instagram, "fetch_instaloader"))
+        self.assertFalse((root / "scripts/refresh_ig_cookie.py").exists())
+        for filename in ("requirements.in", "requirements.txt"):
+            self.assertNotIn("instaloader", (root / filename).read_text().lower())
+
+    def test_instagram_submissions_use_only_public_html(self):
+        import process_submissions as submissions
+        profile = "https://www.instagram.com/example/"
+        post = "https://www.instagram.com/p/Example/"
+        page = {"title": "Example", "text": "public"}
+        with patch.object(submissions, "fetch_generic", return_value=page) as fetch, \
+             patch.object(submissions.requests, "get", side_effect=AssertionError("RSSHub")), \
+             patch.object(subprocess, "Popen", side_effect=AssertionError("cookie reader")):
+            self.assertEqual(submissions.fetch_account_preview(profile, {"platform": "instagram", "handle": "example"}, {}), ("Example", ["public"]))
+            fetch.assert_called_once_with(profile)
+            self.assertEqual(submissions.fetch_content(post, {"kind": "ig_post", "post_id": "Example"}), page)
+            fetch.assert_called_with(post)
 
 
 if __name__ == "__main__":

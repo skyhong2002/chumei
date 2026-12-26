@@ -44,7 +44,7 @@ been dormant.
 
 ## Stories
 
-`fetch_stories_public.py` replaces the account-bound Instaloader job. No
+`fetch_stories_public.py` is the scheduled Story collector. No
 backend uses a Chumei-owned Instagram account, and none sends Story lookups to
 Instagram from this host. Due accounts go through these backends in order:
 
@@ -105,9 +105,11 @@ per run start, US$0.002 per scanned profile and US$0.0025 per delivered item,
 about US$0.03–0.05 per run. This is paid from the Story share of the pool (see
 below).
 
-The old `fetch_stories.py` and the authenticated backends in
-`fetch_instagram.py` remain only as diagnostic and migration code.
-`run_pipeline.py` does not call them. Only public organization and creator
+The pipeline runs `fetch_instagram_public.py` and `fetch_stories_public.py`.
+The modules without the `_public` suffix provide the anonymous profile client
+and Story display lifecycle. The profile collector also updates missing avatars.
+Submissions use public HTML for Instagram posts and profiles. If content is
+unavailable, they cannot retry with a signed-in account. Only public organization and creator
 accounts are collected; private or personal accounts are out of scope.
 
 ## Sharing Apify credit

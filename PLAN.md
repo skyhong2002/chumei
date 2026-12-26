@@ -16,7 +16,7 @@ site/                       ← 靜態站（Caddy file_server 直接服務）
 state/                      ← 抓取 seen-state、LLM 快取（不進 git）
 ```
 
-- IG 抓取走本機 RSSHub：`http://127.0.0.1:1200/instagram/2/user/<username>`（bamboo-rsshub 容器，已配 IG cookie）。節制：每帳號 limit 5、整輪攤平、一天一輪。
+- IG 貼文使用不登入的公開路徑，詳見 [抓取流程](docs/instagram-ingestion.md)。
 - FB 走 Apify（token 在 .env `APIFY_TOKEN`），參考 `~/Documents/Harmonica-in-Taiwan/scripts/apify_facebook_fetcher.py`。
 - LLM 走 OpenAI-compatible relay（.env `CHUMEI_LLM_*`，值抄自 harmonica）。
 - 官方活動直接吃 NYCU LIFE 公開 API：`https://events.life.nycu.edu.tw/api/activities`。

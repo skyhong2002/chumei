@@ -945,12 +945,6 @@ idna==3.19 \
     #   httpx2
     #   requests
     #   yarl
-instaloader==4.15.3 \
-    --hash=sha256:17e25115a65923bcdc1a5a0f58d90728d96718ef129a753656a3ef75443a272b \
-    --hash=sha256:6df0d03397a9606d85930e5c45fe11cb87c07a7c992101247c339fa51f19fa6d
-    # via
-    #   -c /tmp/chumei-remediation/a13-tested-constraints.txt
-    #   -r requirements.in
 jeepney==0.9.0 ; 'bsd' in sys_platform or sys_platform == 'linux' \
     --hash=sha256:97e5714520c16fc0a45695e5365a2e11b81ea79bba796e26f9f1d178cb182683 \
     --hash=sha256:cf0e9e845622b81e4a28df94c40345400256ec608d0e55bb8a3feaa9163f5732
@@ -1676,7 +1670,6 @@ requests==2.34.2 \
     # via
     #   -c /tmp/chumei-remediation/a13-tested-constraints.txt
     #   -r requirements.in
-    #   instaloader
     #   pywebpush
 rpds-py==2026.6.3 \
     --hash=sha256:0be972be84cfcaf46c8c6edf690ca0f154ac17babf1f6a955a51579b34ad2dc5 \
