@@ -7,6 +7,4 @@ mcp
 uvicorn
 pywebpush
 cryptography
-instaloader
-browser-cookie3
 fonttools[woff]

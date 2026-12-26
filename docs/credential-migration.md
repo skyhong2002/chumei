@@ -31,7 +31,7 @@
 3. 立即建立並驗證一份新的私密備份，確認其中包含遷移後的環境檔，並在隔離還原目錄驗證。迁移前的舊備份可能沒有這些值，不能單獨作為恢復依據。
 4. 舊 Keychain 項目保持原樣、停止使用，無須刪除。此次變更也不會移除任何 Chrome 或其他應用程式的 Keychain 項目。
 
-`refresh_ig_cookie.py` 是無目前 caller 的舊 RSSHub 操作工具，已退役：呼叫只會顯示停用提示後結束，不再讀 Chrome、改外部 RSSHub 設定或重啟容器。現行 IG 抓取使用 Apify，額度與來源檢查見 [來源健康文件](source-health.md)。
+IG 使用[公開抓取流程](instagram-ingestion.md)，不需要登入憑證。
 
 ## 保管與還原
 

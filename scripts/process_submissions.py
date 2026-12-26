@@ -4,7 +4,7 @@
 1. 先用程式比對：已在 inbox／events 裡的貼文直接回「已收錄」。帳號主頁比對名錄，
    已追蹤的回「已收錄」；沒追蹤的抓最近貼文交給模型審，過了就直接寫進 registry CSV
    （站長不用再確認一次），下一輪抓取就開始收錄。
-2. 抓頁面內容（IG 貼文走 instaloader，其餘 og tags＋正文；文字太少就截圖）。
+2. 抓頁面內容（公開頁面 og tags＋正文；非 IG 貼文文字太少就截圖）。
 3. 模型判讀（AI gateway sky-quality）：相關嗎？新活動、對上既有活動、還是不收。信心不足留人工。
 4. new_event → append data/feeds/inbox/user_submission.jsonl，接著只對這個來源跑
    extract_events；抽到活動就「已收錄，等待上線」，等下次 build 後對回 events.json 換成「已上線」。
@@ -196,6 +196,10 @@ def _http_get(url):
 def fetch_generic(url):
     r = _http_get(url)
     r.raise_for_status()
+    final = urlsplit(r.url)
+    host = final.hostname or ""
+    if (host == "instagram.com" or host.endswith(".instagram.com")) and final.path.rstrip("/") == "/accounts/login":
+        raise RuntimeError("Instagram 要求登入，無法公開讀取")
     ctype = r.headers.get("content-type", "")
     if not ctype.startswith("text/html"):
         return {"title": urlsplit(url).path.rsplit("/", 1)[-1], "text": "", "images": [],
@@ -211,27 +215,6 @@ def fetch_generic(url):
     posted = _meta(page, "article:published_time") or None
     return {"title": title, "text": text[:6000], "images": images, "posted_at": posted,
             "final_url": r.url, "note": None}
-
-
-def fetch_instagram_post(shortcode):
-    from fetch_stories import load_session
-    import instaloader
-    L = load_session()
-    post = instaloader.Post.from_shortcode(L.context, shortcode)
-    images = []
-    if post.typename == "GraphSidecar":
-        images = [n.display_url for n in post.get_sidecar_nodes()][:4]
-    else:
-        images = [post.url]
-    return {
-        "title": f"@{post.owner_username}",
-        "text": post.caption or "（純圖片貼文，內容見海報）",
-        "images": images,
-        "posted_at": post.date_utc.replace(tzinfo=None).isoformat(timespec="seconds") + "+00:00",
-        "final_url": f"https://www.instagram.com/p/{shortcode}/",
-        "handle": post.owner_username,
-        "note": None,
-    }
 
 
 def screenshot(url, dest_dir):
@@ -266,11 +249,6 @@ def screenshot(url, dest_dir):
 
 
 def fetch_content(url, info):
-    if info["kind"] == "ig_post":
-        try:
-            return fetch_instagram_post(info["post_id"])
-        except Exception as exc:  # noqa: BLE001
-            print(f"  instaloader fail {url}: {str(exc)[:120]}", file=sys.stderr)
     return fetch_generic(url)
 
 
@@ -332,7 +310,7 @@ def triage_with_llm(env, url, info, content, candidates, images):
 
 # ---------- 帳號主頁：自動審核並收進追蹤名單 ----------
 
-RSSHUB_ACCOUNT_ROUTES = {"instagram": "/instagram/2/user/{u}", "threads": "/threads/{u}",
+RSSHUB_ACCOUNT_ROUTES = {"threads": "/threads/{u}",
                          "twitter": "/twitter/user/{u}"}
 
 
@@ -359,10 +337,7 @@ class AccountNotFound(Exception):
 def fetch_account_preview(url, info, env):
     """回傳 (顯示名稱, 最近貼文摘要)。
 
-    IG／Threads／X 走本地 RSSHub：那正是之後排程抓這個帳號會走的路。只有 RSSHub 明講
-    NotFoundError 才算帳號不存在；其他失敗（IG 登入流程整條掛掉時每個帳號都會 503）
-    一律往外拋讓上層重試——把暫時性故障當成「這個帳號不能收」會冤枉掉正常的投稿。
-    FB 沒有免費路由，退回頁面 og tags。
+    Threads／X 走 RSSHub，IG／FB 只讀公開頁面。暫時無法讀取時由上層重試。
     """
     from fetch_instagram import rsshub_error
     route = RSSHUB_ACCOUNT_ROUTES.get(info["platform"])
