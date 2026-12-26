@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import Path
 
 from apify_pool import SOURCE_COST_ESTIMATE_USD, apify_allocation
-from chumei_lib import ROOT, load_env
+from chumei_lib import ROOT, load_env, stories_enabled
 from source_status import apify_quota, source_registry
 
 
@@ -40,9 +40,10 @@ def claim(path: Path) -> dict | None:
         row = conn.execute(
             "SELECT * FROM source_priority_weights WHERE weight > 0 "
             "AND status IN ('active','deferred') AND next_attempt_at <= ? "
+            "AND (? OR source_kind != 'instagram_story') "
             "ORDER BY ((? - CASE WHEN last_run_at > 0 THEN last_run_at ELSE created_at END) * weight) DESC, "
             "weight DESC,created_at LIMIT 1",
-            (now, now),
+            (now, stories_enabled(), now),
         ).fetchone()
         if not row:
             return None

@@ -88,6 +88,18 @@ class PriorityFetchProcessorTests(unittest.TestCase):
         self.assertEqual(run.call_args.args[0],
                          [sys.executable, str(processor.ROOT / "scripts" / "fetch_fixture.py"), "--only", "test"])
 
+    def test_disabled_stories_keep_their_weight_without_taking_a_slot(self):
+        with sqlite3.connect(self.db) as conn:
+            conn.execute("UPDATE source_priority_weights SET status='active'")
+            conn.execute("INSERT INTO source_priority_weights VALUES "
+                         "('story:test','Test','instagram_story',10,'active','',0,0,1,1)")
+        with patch.dict("os.environ", CHUMEI_STORIES_ENABLED="0"):
+            self.assertEqual(processor.claim(self.db)["source_id"], "instagram:test")
+            self.assertIsNone(processor.claim(self.db))
+        self.assertEqual(self._status("story:test"), ("active", "", 0))
+        with patch.dict("os.environ", CHUMEI_STORIES_ENABLED="1"):
+            self.assertEqual(processor.claim(self.db)["weight"], 10)
+
     def test_claim_uses_persistent_weighted_fair_order(self):
         with sqlite3.connect(self.db) as conn:
             conn.execute(

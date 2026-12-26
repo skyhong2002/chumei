@@ -3048,7 +3048,7 @@ def prerender_stories():
         body = ('<section class="hero" data-stories-disabled><h1>限時動態</h1>'
                 '<p>這個版本不收錄限時動態。</p><a class="btn" href="/events/">瀏覽活動</a></section>')
         (SITE / "stories/index.html").write_text(page_shell(
-            "限時動態｜竹梅活動觀測站", "這個版本不收錄限時動態。", body, canonical=BASE_URL + "/stories/"))
+            "限時動態｜竹梅活動觀測站", "這個版本不收錄限時動態。", body, canonical=BASE_URL + "/stories/", robots="noindex"))
         return
     if not flat:
         body = ('<div class="empty-state"><p class="empty-state-title">現在沒有限時動態</p>'
@@ -3193,8 +3193,9 @@ def write_browser_event_bundles(bundle):
 
 
 def main():
-    if not stories_enabled() and ((SITE / "assets/stories").exists() or (SITE / "data/stories.json").exists()):
-        raise RuntimeError("Story cache present; use publish_site.py to build an isolated release")
+    if not stories_enabled() and (SITE.resolve() == (ROOT / "site").resolve() or
+                                  (SITE / "assets/stories").exists() or (SITE / "data/stories.json").exists()):
+        raise RuntimeError("Stories disabled; use publish_site.py to build an isolated release")
     events = apply_overrides(load_events())
     # Attach before dedupe so absorbed posts retain their own discovery evidence.
     attach_source_post_times(events)

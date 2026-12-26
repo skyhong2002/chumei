@@ -56,7 +56,7 @@ def atomic_link(link, target):
         temporary.unlink(missing_ok=True)
 
 
-def copy_tree(source, target):
+def copy_tree(source, target, *, include_stories=True):
     """Overlay source onto target as independent files (never hardlinks).
 
     On macOS, APFS clones share blocks copy-on-write, so a release costs almost
@@ -64,7 +64,7 @@ def copy_tree(source, target):
     back to a real copy on filesystems without cloning; copytree covers other
     platforms or any cp failure, overwriting whatever a partial cp left behind.
     """
-    if not stories_enabled():
+    if not include_stories:
         # Both overlays can contain stories. Never mutate either source tree.
         def exclude_stories(folder, names):
             relative = Path(folder).relative_to(source)
@@ -112,8 +112,9 @@ def step_timeout(script, deadline):
     return min(STEP_TIMEOUT, remaining)
 
 
-def run_build_step(script, stage, root=ROOT, *, offline=False, timeout=STEP_TIMEOUT):
+def run_build_step(script, stage, root=ROOT, *, offline=False, timeout=STEP_TIMEOUT, include_stories=True):
     env = dict(os.environ, CHUMEI_BUILD_DIR=str(stage))
+    env['CHUMEI_STORIES_ENABLED'] = '1' if include_stories else '0'
     if offline:
         env["CHUMEI_BUILD_OFFLINE"] = "1"
     # Same interpreter as the publisher itself; a checkout-local .venv may not exist in this runtime.
@@ -139,8 +140,9 @@ def publish(root=ROOT, *, runner=None, offline=False):
     releases = publication / "releases"
     releases.mkdir(parents=True, exist_ok=True)
     deadline = time.monotonic() + PUBLISH_BUDGET
+    include_stories = stories_enabled()
     runner = runner or (lambda script, stage: run_build_step(
-        script, stage, root, offline=offline, timeout=step_timeout(script, deadline)))
+        script, stage, root, offline=offline, include_stories=include_stories, timeout=step_timeout(script, deadline)))
     with exclusive_lock(root / "state" / "publish.lock"):
         current = publication / "current"
         previous = publication / "previous"
@@ -154,8 +156,8 @@ def publish(root=ROOT, *, runner=None, offline=False):
             # files. Preserve historic event URLs and generated image caches, then
             # overlay repository templates/assets and the latest fetcher outputs.
             if old:
-                copy_tree(old, stage)
-            copy_tree(root / "site", stage)
+                copy_tree(old, stage, include_stories=include_stories)
+            copy_tree(root / "site", stage, include_stories=include_stories)
             (stage / ".release.json").unlink(missing_ok=True)
             for script in BUILD_STEPS:
                 runner(script, stage)
@@ -163,7 +165,7 @@ def publish(root=ROOT, *, runner=None, offline=False):
                 metadata.unlink()
             name = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ") + "-" + uuid.uuid4().hex[:8]
             (stage / ".release.json").write_text(json.dumps({
-                "id": name, "validated": True, "storiesEnabled": stories_enabled(),
+                "id": name, "validated": True, "storiesEnabled": include_stories,
                 "created_at": datetime.now(timezone.utc).isoformat(),
             }) + "\n")
             make_world_readable(stage)

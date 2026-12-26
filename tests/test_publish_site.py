@@ -62,6 +62,23 @@ class AtomicPublicationTests(unittest.TestCase):
         self.assertTrue((first / "assets/stories/old.jpg").is_file())
         self.assertTrue((self.source / "assets/stories/new.jpg").is_file())
 
+    def test_story_setting_is_pinned_for_the_entire_build(self):
+        with mock.patch.object(publish_site, "stories_enabled", side_effect=[False, True]) as flag, \
+             mock.patch.object(publish_site.subprocess, "run") as run:
+            release = publish_site.publish(self.root)
+        flag.assert_called_once()
+        self.assertFalse(json.loads((release / ".release.json").read_text())["storiesEnabled"])
+        for call in run.call_args_list:
+            self.assertEqual(call.kwargs["env"]["CHUMEI_STORIES_ENABLED"], "0")
+
+    def test_disabled_build_protects_the_source_template(self):
+        import build_site
+        with mock.patch.dict(os.environ, CHUMEI_STORIES_ENABLED="0"), \
+             mock.patch.object(build_site, "ROOT", self.root), mock.patch.object(build_site, "SITE", self.source), \
+             mock.patch.object(build_site, "load_events", side_effect=AssertionError("started build")):
+            with self.assertRaisesRegex(RuntimeError, "isolated release"):
+                build_site.main()
+
     def test_success_preserves_templates_and_caches_and_rolls_back(self):
         first = self.publish()
         (first / "historic.html").write_text("old event URL")
