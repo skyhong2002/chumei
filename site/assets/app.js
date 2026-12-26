@@ -2020,6 +2020,11 @@
       hooks.forEach(function (f) { f(); });
     }
 
+    if (document.querySelector("[data-stories-disabled]")) {
+      storyShare.data = { flat: [] };
+      notifyStoryColumns();
+      return;
+    }
     fetch("/data/stories.json")
       .then(function (r) {
         if (!r.ok) throw new Error("Stories response failed");
