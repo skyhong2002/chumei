@@ -53,6 +53,8 @@ class PublicContactsTests(unittest.TestCase):
         record = minimize_contacts(dict(description='LINE ID：' + link, registration_url=link))
         self.assertNotIn('fixture_meet', record['description'])
         self.assertIsNone(record['registration_url'])
+        bare = minimize_contacts(dict(description='LINE ID：line.me/R/ti/p/~fixture_meet'))
+        self.assertNotIn('fixture_meet', bare['description'])
         official = 'https://line.me/R/ti/p/@club'
         self.assertEqual(minimize_contacts(dict(registration_url=official))['registration_url'], official)
 
