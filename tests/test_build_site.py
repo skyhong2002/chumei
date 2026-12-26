@@ -15,6 +15,51 @@ import build_site
 
 
 class AttachGeoTests(unittest.TestCase):
+    def test_external_locations_override_organizer_and_stale_campus(self):
+        entries = {"unit": {"campus": "yangming"}}
+        for school, campus, venue, expected in [
+            ("external", "nycu-yangming", "衛武營", "衛武營"),
+            ("external", "nycu-guangfu", "衛武營音樂廳（高雄市鳳山區（3 樓）；入口）", "衛武營音樂廳（高雄市鳳山區（3 樓）；入口）"),
+            ("nycu", "nycu-guangfu", "國家戲劇院（台北市中正區中山南路21-1號）", "國家戲劇院（台北市中正區中山南路21-1號）"),
+            ("nycu", None, "新竹市圖書館", "新竹市圖書館"),
+            ("nycu", None, "衛武營音樂廳", "衛武營音樂廳"),
+            ("nycu", "nycu-yangming", "陽明 高雄市鳳山區活動中心", "高雄市鳳山區活動中心"),
+            ("nycu", "nycu-guangfu", "光復 那羅部落", "那羅部落"),
+            ("nycu", None, "新竹縣尖石鄉那羅泰雅文苑", "新竹縣尖石鄉那羅泰雅文苑"),
+            ("nthu", "nthu-main", "臺中市西區圖書館", "臺中市西區圖書館"),
+        ]:
+            with self.subTest(venue=venue):
+                event = dict(id="fixture", school=school, campus=campus, venue=venue,
+                             geo={"approximate": True}, source={"source_id": "unit"})
+                build_site.infer_campus([event], entries)
+                build_site.attach_geo([event], build_site.load_venues())
+                self.assertEqual(event["campus"], "other")
+                self.assertNotIn("geo", event)
+                self.assertEqual(build_site.place_label(event), expected)
+                self.assertEqual(build_site.calendar_location(event), expected)
+
+    def test_explicit_city_still_allows_specific_registered_buildings(self):
+        for venue, campus, name in [
+            ("清大圖書館（新竹市東區光復路二段101號）", "nthu-main", "總圖書館"),
+            ("台北世貿一館（臺北市信義區）", "other", "台北世貿一館"),
+        ]:
+            with self.subTest(venue=venue):
+                event = dict(id="evt", school="nthu", venue=venue)
+                build_site.infer_campus([event], {})
+                build_site.attach_geo([event], build_site.load_venues())
+                self.assertEqual(event["campus"], campus)
+                self.assertEqual(event["geo"]["name"], name)
+
+    def test_external_query_does_not_drop_the_city(self):
+        self.assertNotIn("公共圖書館", build_site._geo_queries("公共圖書館（高雄市鳳山區）"))
+
+    def test_online_and_campus_locations_keep_their_evidence(self):
+        for campus, venue in [("online", "衛武營直播"), ("nycu-yangming", "臺北市北投區陽明校區"), ("nycu-guangfu", "光復校區 活動中心"),
+                              ("nycu-boai", "博愛校區；高雄市文化中心")]:
+            event = dict(id="fixture", school="nycu", campus=campus, venue=venue)
+            build_site.infer_campus([event], {})
+            self.assertEqual((event["campus"], event["venue"]), (campus, venue))
+
     def test_generic_gym_name_stays_on_known_campus(self):
         venues = build_site.load_venues()
         events = [

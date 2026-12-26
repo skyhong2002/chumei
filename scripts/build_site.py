@@ -331,6 +331,29 @@ def load_venues():
     return rows
 
 
+# 明確的校外場館、非本站校區所在縣市優先於名錄和抽取結果。
+# LIFE 會在場地前加上來源的校區欄。多地點記錄保留原判斷。
+_OFF_CAMPUS = re.compile(
+    r"衛武營|那羅(?:部落|泰雅文苑)|[台臺]北市(?!北投區)[\u4e00-\u9fff]{2}區|新竹縣|高雄市|桃園市|[臺台][中南]市|基隆市|新北市|"
+    r"嘉義[市縣]|苗栗縣|彰化縣|南投縣|雲林縣|屏東縣|宜蘭縣|花蓮縣|[臺台]東縣|澎湖縣|金門縣|連江縣")
+_LIFE_PREFIX = re.compile(r"^(?:陽明|光復|博愛)\s+")
+_LOCAL_CITY = re.compile(r"[臺台]北市|新竹市")
+
+
+def off_campus_venue(venue, campus):
+    depth = 0
+    for char in venue:
+        if char in "(（":
+            depth += 1
+        elif char in ")）":
+            depth = max(0, depth - 1)
+        elif not depth and char in ";；":
+            return False
+    city = _LOCAL_CITY.search(venue)
+    return bool(_OFF_CAMPUS.search(venue) or
+                (city and city.group().replace("台", "臺") != CAL_CITY.get(campus)))
+
+
 # 校區判定規則（依序，先命中先贏）：
 #   1. 場地字串明講校區：陽明校區／YM Campus／山下 → 陽明；光復校區／Guangfu／交大校區 → 光復；博愛校區 → 博愛。
 #   2. 主辦單位在名錄裡有校區（陽明分會、陽明○○社、交大○○系學會⋯）：
@@ -346,14 +369,14 @@ def infer_campus(events, sid_to_entry):
     """回傳 (改動數, 明細)；明細供 build log 追蹤。"""
     changed = []
     for e in events:
-        if e.get("school") not in ("nycu", "both"):
-            continue
         before = e.get("campus")
-        if before in ("online", "other"):
+        if before == "online":
             continue
         venue = e.get("venue") or ""
         after = before
-        if _VENUE_YANGMING.search(venue):
+        if before == "other" or e.get("school") not in ("nycu", "both"):
+            pass
+        elif _VENUE_YANGMING.search(venue):
             after = "nycu-yangming"
         elif _VENUE_GUANGFU.search(venue):
             after = "nycu-guangfu"
@@ -366,6 +389,9 @@ def infer_campus(events, sid_to_entry):
                 after = "nycu-yangming"
             elif org_campus == "guangfu" and not before:
                 after = "nycu-guangfu"
+        if off_campus_venue(venue, after):
+            after = "other"
+            e["venue"] = _LIFE_PREFIX.sub("", venue.strip())
         if after != before:
             e["campus"] = after
             changed.append((e["id"], before, after, e.get("title", "")[:24]))
@@ -397,7 +423,7 @@ def attach_geo(events, venues):
             venue = ""
             e.pop("geo", None)  # Never retain a precise marker for an unknown venue.
         campus = e.get("campus")
-        if campus in ("online",):
+        if campus == "online":
             continue
         hit = None
         if venue and campus in CAMPUS_GEO:
@@ -405,7 +431,16 @@ def attach_geo(events, venues):
             # 缺少本校區登錄時寧可退回校區中心，也不能被另一校區唯一登錄的泛稱帶走。
             hit = match(venue, [v for v in venues if v["campus"] == campus])
         elif venue:
-            hit = match(venue, venues)
+            candidates = venues
+            if off_campus_venue(venue, campus):
+                # 保留已登錄的校外場館。校內須同時符合城市和具校名的別稱。
+                candidates = [v for v in venues if v["campus"] == "other" or (
+                    not off_campus_venue(venue, v["campus"]) and
+                    any(key in venue and re.search("清大|清華大學|交大|交通大學|陽明大學", key)
+                        for key in [v["name"], *v["aliases"]]))]
+                if not (e.get("geo") or {}).get("external"):
+                    e.pop("geo", None)
+            hit = match(venue, candidates)
             if hit and hit["campus"] in CAMPUS_LABEL and hit["campus"] != "online":
                 e["campus"] = hit["campus"]
         if hit:
@@ -455,6 +490,8 @@ def _geo_queries(venue):
             qs.append(street)
     name = re.sub(r"[（(].*?[）)]", "", venue).strip()
     name = re.split(r"[｜|，,；;]", name)[0].strip()
+    if off_campus_venue(venue, "other") and not off_campus_venue(name, "other"):
+        return qs  # 不把「公共圖書館（高雄市鳳山區）」截成全台同名的「公共圖書館」
     if len(name) >= 4 and _GEO_PLACEY.search(name):
         qs.append(name)
     return qs
@@ -514,6 +551,8 @@ def geocode_external(events):
             cache[venue] = {"lat": hit and hit[0], "lng": hit and hit[1], "q": used_q, "t": int(_time.time())}
             changed = True
             ent = cache[venue]
+        if ent and ent.get("lat") and off_campus_venue(venue, "other") and ent.get("q") not in _geo_queries(venue):
+            continue  # 舊快取可能只用了泛稱
         if ent and ent.get("lat"):
             name = re.sub(r"[（(].*?[）)]", "", venue).strip() or venue
             e["geo"] = {"lat": ent["lat"], "lng": ent["lng"], "name": name, "external": True}
