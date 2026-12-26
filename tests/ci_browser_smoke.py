@@ -186,6 +186,9 @@ def main():
                         assert page.locator('#feed-order:focus').count() == 1
                         assert '依收錄時間排序' in page.locator('#feed-order').inner_text()
                         page.keyboard.press('Tab')
+                        if viewport['width'] < 700:
+                            assert page.locator('.feed-filters summary:focus').count() == 1
+                            page.keyboard.press('Tab')
                         assert page.locator('#post-feed :focus').count() == 1
                         check_column_windows(page)
                         check_feed_layout(page)
