@@ -27,7 +27,7 @@ state/                      ← 抓取 seen-state、LLM 快取（不進 git）
 |---|---|---|
 | 交大 infonews 公告系統（演講/藝文/其他活動） | fetch_infonews.py | 派工 Codex |
 | 清大 RPage 各單位站（藝文/學務/課指組…） | fetch_rpage.py | 派工 Codex |
-| 清交社團 IG（帳號清單 data/sources/ig_accounts.csv） | fetch_instagram.py | 我寫；清單由研究 agent 產 |
+| 清交社團 IG（帳號清單 data/sources/ig_accounts.csv） | fetch_instagram_public.py | 我寫；清單由研究 agent 產 |
 | NYCU LIFE 官方活動 API | fetch_nycu_life.py | 我寫（小） |
 | FB 專頁（Apify） | fetch_facebook.py | 深夜補 |
 

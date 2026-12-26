@@ -80,7 +80,21 @@ class CredentialConfigTests(unittest.TestCase):
         self.assertFalse(hasattr(fetch_instagram, "fetch_instaloader"))
         self.assertFalse((root / "scripts/refresh_ig_cookie.py").exists())
         for filename in ("requirements.in", "requirements.txt"):
-            self.assertNotIn("instaloader", (root / filename).read_text().lower())
+            deps = (root / filename).read_text().lower()
+            self.assertNotIn("instaloader", deps)
+            self.assertNotIn("browser-cookie3", deps)
+
+    def test_instagram_login_redirect_is_not_submission_content(self):
+        import process_submissions as submissions
+        with patch.object(submissions, "_http_get") as get:
+            response = get.return_value
+            response.url = "https://www.instagram.com/accounts/login/?next=/example/"
+            response.headers = {"content-type": "text/html"}
+            response.text = "<body>Log in to Instagram</body>"
+            with self.assertRaisesRegex(RuntimeError, "登入"):
+                submissions.fetch_content("https://www.instagram.com/p/Example/", {"kind": "ig_post"})
+            with self.assertRaisesRegex(RuntimeError, "登入"):
+                submissions.fetch_account_preview("https://www.instagram.com/example/", {"platform": "instagram"}, {})
 
     def test_instagram_submissions_use_only_public_html(self):
         import process_submissions as submissions

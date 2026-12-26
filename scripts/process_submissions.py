@@ -196,6 +196,10 @@ def _http_get(url):
 def fetch_generic(url):
     r = _http_get(url)
     r.raise_for_status()
+    final = urlsplit(r.url)
+    host = final.hostname or ""
+    if (host == "instagram.com" or host.endswith(".instagram.com")) and final.path.rstrip("/") == "/accounts/login":
+        raise RuntimeError("Instagram 要求登入，無法公開讀取")
     ctype = r.headers.get("content-type", "")
     if not ctype.startswith("text/html"):
         return {"title": urlsplit(url).path.rsplit("/", 1)[-1], "text": "", "images": [],
