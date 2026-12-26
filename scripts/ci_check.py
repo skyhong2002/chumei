@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def fixture(root):
     now = datetime.now(timezone(timedelta(hours=8))).replace(microsecond=0)
+    contacts = '聯絡 0912-345-678 example.contact@gmail.com LINE ID: fixture_meet'
     events = []
     for index, (title, start, end, venue) in enumerate([
         ('CI 同名說明會', now + timedelta(days=1), now + timedelta(days=1, hours=1), '台達館 B05'),
@@ -26,7 +27,7 @@ def fixture(root):
     ]):
         events.append({
             'id': f'evt_{index:012x}', 'title': title, 'summary': title + '：離線建站測試資料。',
-            'description': '合成資料；不會抓取、發布通知或使用正式帳號。',
+            'description': '合成資料；不會抓取、發布通知或使用正式帳號。' + contacts,
             'start_at': start.isoformat(), 'end_at': end.isoformat(), 'all_day': False,
             'school': 'nthu', 'campus': 'nthu-main', 'venue': venue,
             'organizer': 'CI 測試單位', 'organizer_type': 'club', 'category': '演講',
@@ -58,7 +59,7 @@ def fixture(root):
         'url': f'https://example.com/ci/{index}',
         'posted_at': (now - timedelta(minutes=60 - index)).isoformat(),
         'fetched_at': (now - timedelta(minutes=20 - index)).isoformat(),
-        'text': post_texts[index],
+        'text': post_texts[index] + (contacts if index == 0 else ''),
         'images': [],
     }, ensure_ascii=False) + '\n' for index in range(len(post_texts))))
 
@@ -86,6 +87,13 @@ def main():
         for path in (root / 'site/assets').glob('*.js'):
             run('node', '--check', str(path))
         run(sys.executable, 'scripts/publish_site.py', '--offline')
+        # Include raw inbox excerpts, organisation APIs and folded calendar lines.
+        for path in (root / 'published/current').rglob('*'):
+            if path.suffix not in ('.html', '.json', '.xml', '.ics'):
+                continue
+            text = path.read_text().replace('\n ', '')
+            if any(value in text for value in ('0912-345-678', 'example.contact@gmail.com', 'fixture_meet')):
+                raise RuntimeError(f'Private contact in {path.relative_to(root)}')
         # Point artifact-level SEO assertions at the release built above.
         run(sys.executable, '-c', '''import sys, unittest
 from pathlib import Path
