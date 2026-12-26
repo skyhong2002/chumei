@@ -2009,7 +2009,7 @@ def _account_html(
         <p class="account-hint" role="status">目前個人頁：<strong>{'公開，任何人都能查看' if public else '不公開，只有你能查看'}</strong>。你可以隨時在下方調整並儲存。</p>
         <div class="profile-row">{_avatar_html(user)}<div><strong>{name}</strong><span class="profile-handle">@{handle}</span></div>
           <a class="account-bind" href="/@{handle}">查看個人頁 →</a></div>
-        <form method="post" action="/auth/profile" class="account-profile-form" data-keep="profile">
+        <form method="post" action="/auth/profile" class="account-profile-form" data-keep="profile" novalidate>
           <label><span>顯示名稱</span><input name="display_name" maxlength="80" required value="{name}"{name_attrs}>{name_error}</label>
           <label><span>帳號代號</span><span class="account-handle-input"><span class="at">@</span>
             <input name="handle" maxlength="20" pattern="[a-z0-9_]{{3,20}}" required autocapitalize="off" autocorrect="off"

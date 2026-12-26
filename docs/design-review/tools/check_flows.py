@@ -175,6 +175,19 @@ async def home_soon(page, size):
     await expect(page).to_have_url(re.compile(re.escape(href)))
 
 
+@flow('sol8 home: an all-day event ending at midnight stays through its day')
+async def home_all_day(page, size):
+    async def today(route):
+        response = await route.fetch()
+        html = re.sub(r'(class="soon-card[^>]*?) data-start="[^"]*"( data-end="[^"]*")?( data-all-day="\d")?',
+                      lambda m: m[1] + ' id="today" data-start="2026-11-12T00:00:00+08:00" data-end="2026-11-12T00:00:00+08:00"'
+                      + (' data-all-day="1"' if m[3] else ''), await response.text(), count=1)
+        await route.fulfill(response=response, body=html)
+    await page.route(re.compile(r'://[^/]+/$'), today)
+    await page.goto('/')
+    await expect(page.locator('#today')).to_be_visible()
+
+
 @flow('home: post filter opens, narrows and closes with its own button', sizes=('mobile',))
 async def home_filter(page, size):
     await page.goto('/')
@@ -392,6 +405,33 @@ async def consent_no_storage(page, size):
     await withdraw_consent(page, size, 'no storage')
 
 
+@flow('sol1 consent: withdrawn with a blank name or a malformed handle')
+async def consent_invalid(page, size):
+    session, handle = ('public', 'zhu_chen') if size == 'desktop' else ('public2', 'li_mei')
+    tokens = json.loads(Path(sys.argv[sys.argv.index('--session-file') + 1]).read_text())
+    await page.goto('/')
+    await page.context.add_cookies([{'name': 'chumei_session', 'value': tokens[session], 'url': page.url}])
+    consent, save = page.locator('input[name="public"]'), page.locator('.account-profile-form[data-keep] button[type="submit"]')
+    for field, bad in (('display_name', ''), ('handle', 'A!')):
+        await page.goto('/account/')
+        name = await page.input_value('input[name="display_name"]')
+        await page.fill('input[name="handle"]', handle)
+        await consent.set_checked(True)
+        await save.click()
+        await expect(page.locator('.account-alert.ok')).to_be_visible()
+        assert await anonymous_status(page, handle) == 200
+        await consent.set_checked(False)
+        await page.fill(f'input[name="{field}"]', bad)
+        await save.click()
+        await expect(page.locator(f'#{field}-error')).to_be_visible()
+        assert await anonymous_status(page, handle) == 404, 'the profile is still public'
+    await page.fill('input[name="display_name"]', name)
+    await page.fill('input[name="handle"]', handle)
+    await consent.set_checked(True)
+    await save.click()
+    await expect(page.locator('.account-alert.ok')).to_be_visible()
+
+
 ONE_FOLLOW = "if (!localStorage.getItem('push-prefs')) localStorage.setItem('push-prefs', JSON.stringify({orgs: [{id: 47, name: '陽明交大藝文中心'}]}))"
 
 
@@ -501,6 +541,30 @@ async def refused_save(page, size):
     await expect(unsaved).to_be_visible()
     await unsaved.locator('#pp-discard').click()
     await expect(page.locator('input[value="all"]')).to_be_checked()
+    await expect(unsaved).to_be_hidden()
+
+
+@flow('sol4+5 notify: an unreadable reply is not a save, and giving up needs the stored settings', push='on')
+async def unreadable_reply(page, size):
+    prefs, broken = {'mode': 'following', 'orgs': [], 'rules': []}, {'status': False}
+
+    async def status(route):
+        await (route.fulfill(status=503, body='') if broken['status'] else route.fulfill(json={'ok': True, 'subscribed': True, 'prefs': prefs}))
+    await page.route('**/push/status', status)
+    await page.route('**/push/subscribe', lambda route: route.fulfill(status=200, body=''))
+    unsaved = page.locator('#pp-unsaved')
+    await page.goto('/notify/')
+    await expect(page.locator('input[value="following"]')).to_be_checked()
+    await page.locator('input[value="all"]').check()
+    await expect(unsaved).to_be_visible()
+    assert not await page.locator('#pp-saved').is_visible()
+    broken['status'] = True
+    await unsaved.locator('#pp-discard').click()
+    await expect(unsaved).to_contain_text('讀不到原本的設定')
+    await expect(page.locator('input[value="all"]')).to_be_checked()
+    broken['status'] = False
+    await unsaved.locator('#pp-discard').click()
+    await expect(page.locator('input[value="following"]')).to_be_checked()
     await expect(unsaved).to_be_hidden()
 
 

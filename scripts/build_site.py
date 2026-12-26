@@ -1401,7 +1401,7 @@ def detail_page(e, org=None, org_sections=(), alt_posts=(), related=(), with_tim
     more_sections = f"""{(f'<section class="related-events"><h2>可能相關的活動</h2>'
       f'<p class="src-desc">依標題、日期、時間、校區與場地自動整理，實際關係以主辦單位公告為準。</p>'
       f'<ul class="org-evs">'
-      + ''.join(f'<li class="org-ev related-event"><a href="/event/{candidate["id"]}/" data-start="{esc(candidate["start_at"])}" data-end="{esc(candidate.get("end_at") or "")}">'
+      + ''.join(f'<li class="org-ev related-event"><a href="/event/{candidate["id"]}/" data-start="{esc(candidate["start_at"])}" data-end="{esc(candidate.get("end_at") or "")}" data-all-day="{int(bool(candidate.get("all_day")))}">'
                 f'<span class="org-ev-date">{event_when(candidate)}</span>'
                 f'<span class="related-event-title">{esc(candidate["title"])}</span>'
                 f'<span class="related-event-reason">{esc(reason)}</span></a></li>'
@@ -1409,7 +1409,7 @@ def detail_page(e, org=None, org_sections=(), alt_posts=(), related=(), with_tim
       + '</ul></section>') if related else ''}
     {''.join(
       (f'<section class="org-more"><h2>來自 <a href="/org/{oid}/">{esc(oname)}</a> 的更多活動</h2><ul class="org-evs">'
-       + "".join(f'<li class="org-ev"><a href="/event/{s2["id"]}/" data-start="{esc(s2["start_at"])}" data-end="{esc(s2.get("end_at") or "")}"><span class="org-ev-date">{event_when(s2)}</span>{esc(s2["title"])}</a></li>' for s2 in sibs)
+       + "".join(f'<li class="org-ev"><a href="/event/{s2["id"]}/" data-start="{esc(s2["start_at"])}" data-end="{esc(s2.get("end_at") or "")}" data-all-day="{int(bool(s2.get("all_day")))}"><span class="org-ev-date">{event_when(s2)}</span>{esc(s2["title"])}</a></li>' for s2 in sibs)
        + f'</ul><p class="src-desc"><a href="/org/{oid}/">查看 {esc(oname)} 的完整頁面 →</a></p></section>')
       if sibs else
       (f'<section class="org-more"><h2>來自 <a href="/org/{oid}/">{esc(oname)}</a> 的更多活動</h2>'
@@ -2800,7 +2800,7 @@ def prerender_soon(events, shown=16):
         start = _iso_dt(e["start_at"]).astimezone(TZ_TAIPEI)
         clock = clock_label(e, start)
         end = f' data-end="{esc(e["end_at"])}"' if e.get("end_at") else ""
-        return (f'<a class="soon-card soon-{esc(e.get("school") or "other")}" href="/event/{e["id"]}/" data-start="{esc(e["start_at"])}"{end}>'
+        return (f'<a class="soon-card soon-{esc(e.get("school") or "other")}" href="/event/{e["id"]}/" data-start="{esc(e["start_at"])}"{end} data-all-day="{int(bool(e.get("all_day")))}">'
                 f'<span class="soon-when"><b class="soon-day">{start.month}/{start.day}</b> {clock}</span>'
                 f'<strong>{esc(e["title"])}</strong><span class="soon-where">{school_tag(e.get("school"))}{esc(place_label(e) or "地點見活動頁")}</span></a>')
 

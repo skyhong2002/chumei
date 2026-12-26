@@ -221,11 +221,12 @@ def normalize_prefs(raw):
     return {"mode": mode, "orgs": orgs, "rules": rules}
 
 
-def upsert_sub(subscription, prefs=None, migrate_from=None, ua="", user_id=None, session_token=None):
+def upsert_sub(subscription, prefs=None, migrate_from=None, ua="", user_id=None, session_token=None, follows_only=False):
     """新增/更新訂閱；migrate_from 時把舊 endpoint 的偏好搬到新 endpoint。
 
     user_id：字串＝綁定該帳號；""＝明確解除（瀏覽器已登出）；None＝不動。
     綁帳號且帶 prefs 時，mode／rules 會同步到同帳號的其他裝置。
+    follows_only：只更新追蹤名單；已存的 mode／rules 不動，也不帶到其他裝置（本機那份可能是舊的）。
     """
     endpoint = subscription["endpoint"]
     with subs_lock():
@@ -243,6 +244,8 @@ def upsert_sub(subscription, prefs=None, migrate_from=None, ua="", user_id=None,
                 record = old
         if record is None:
             record = {"created_at": now_iso(), "prefs": normalize_prefs(prefs)}
+        elif follows_only and prefs is not None and (record.get("prefs") or {}).get("mode"):
+            prefs = dict(record["prefs"], orgs=prefs.get("orgs"))
         if prefs is not None:
             stored = record.get("prefs") or {}
             incoming = normalize_prefs(prefs)
@@ -262,7 +265,7 @@ def upsert_sub(subscription, prefs=None, migrate_from=None, ua="", user_id=None,
                 record.pop("user_id", None)
         key = sub_key(endpoint)
         data["subs"][key] = record
-        if record.get("user_id") and prefs is not None:
+        if record.get("user_id") and prefs is not None and not follows_only:
             for other_key, other in data["subs"].items():
                 if other_key != key and other.get("user_id") == record["user_id"]:
                     other["prefs"] = dict(other.get("prefs") or {},

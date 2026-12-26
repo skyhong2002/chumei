@@ -173,6 +173,21 @@ class PushAPITests(unittest.TestCase):
         with mock.patch.object(self.server.time, "monotonic", return_value=self.server.time.monotonic() + 61):
             self.assertTrue(self.server.allow_send("a"))
 
+    def test_updating_a_subscribed_device_does_not_use_the_send_allowance(self):
+        from starlette.testclient import TestClient
+        body = {"subscription": {"endpoint": "https://fcm.googleapis.com/fcm/send/x", "keys": {"auth": "a", "p256dh": "k"}}, "prefs": {"mode": "all"}}
+        with TestClient(self.server.app) as client, mock.patch.object(self.server, "valid_subscription", return_value=True), \
+                mock.patch.object(self.server.pc, "upsert_sub", return_value={"prefs": {}}) as store, \
+                mock.patch.object(self.server.pc, "send_push") as send, \
+                mock.patch.object(self.server.pc, "get_sub", return_value={"prefs": {}}) as known:
+            codes = [client.post("/push/subscribe", json=dict(body, follows_only=n == 0)).status_code for n in range(3)]
+            self.assertEqual(codes, [200, 200, 200])
+            self.assertEqual([call.kwargs["follows_only"] for call in store.call_args_list], [True, False, False])
+            send.assert_not_called()
+            known.return_value = None  # a new device gets a welcome notification, so it stays limited
+            self.assertEqual([client.post("/push/subscribe", json=body).status_code for _ in range(2)], [200, 429])
+            send.assert_called_once()
+
     def test_rejects_invalid_and_oversized_request_before_storage(self):
         from starlette.testclient import TestClient
         with TestClient(self.server.app) as client, mock.patch.object(self.server.pc, "upsert_sub") as store:

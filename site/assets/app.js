@@ -1972,7 +1972,7 @@
     if (!soon) return;
     var shown = 0;
     soon.querySelectorAll(".soon-card").forEach(function (card) {
-      var e = { start_at: card.dataset.start, end_at: card.dataset.end };
+      var e = { start_at: card.dataset.start, end_at: card.dataset.end, all_day: card.dataset.allDay === "1" };
       if (!eventHasNotEnded(e) || shown >= 8) { card.remove(); return; }
       shown++;
       var d = new Date(e.start_at), n = daysFromToday(d), day = card.querySelector(".soon-day");
@@ -1984,7 +1984,7 @@
   // ---- 活動頁：距離現在多久；結束後說明狀態，報名不再是主要按鈕 ----
   function initDetailTiming() {
     document.querySelectorAll(".detail-more [data-start]").forEach(function (link) {
-      if (!eventHasNotEnded({ start_at: link.dataset.start, end_at: link.dataset.end })) link.querySelector(".org-ev-date").insertAdjacentHTML("beforeend", ' <span class="ended-tag">已結束</span>');
+      if (!eventHasNotEnded({ start_at: link.dataset.start, end_at: link.dataset.end, all_day: link.dataset.allDay === "1" })) link.querySelector(".org-ev-date").insertAdjacentHTML("beforeend", ' <span class="ended-tag">已結束</span>');
     });
     var detail = document.querySelector(".detail[data-start]");
     var when = detail && detail.querySelector(".meta-row dd");
@@ -3759,7 +3759,7 @@
         var p = readPrefs();
         return fetch("/push/subscribe", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ subscription: sub.toJSON(), prefs: p })
+          body: JSON.stringify({ subscription: sub.toJSON(), prefs: p, follows_only: true })  // 通知範圍只由 /notify/ 儲存
         }).then(function (r) {
           if (!r.ok) throw new Error("push sync refused");
           window.dispatchEvent(new CustomEvent("chumei-follow-change", { detail: { pushSynced: true } }));

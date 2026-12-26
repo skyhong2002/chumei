@@ -204,7 +204,7 @@ button.btn.btn-primary{background:var(--color-action-primary)}
     // 伺服器拒絕（429、登入失效…）或回應讀不懂都算失敗，呼叫端才不會把它當成已儲存
     return fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})
       .then(function(r){return r.json().catch(function(){return {};}).then(function(data){
-        if(!r.ok||data.ok===false)throw new Error(data.error||"伺服器暫時沒有回應");
+        if(!r.ok||data.ok!==true)throw new Error(data.error||"伺服器暫時沒有回應");
         return data;
       });});
   }
@@ -690,20 +690,20 @@ button.btn.btn-primary{background:var(--color-action-primary)}
   fetch("/auth/me",{credentials:"same-origin"}).then(function(r){return r.json()}).then(function(me){
     if(!subscribed) showLinked(!!(me&&me.authenticated),true);
   }).catch(function(){});
-  function restore(){
+  function restore(discard){
     return getSub().then(function(sub){
       if(!sub)return;
       return post("/push/status",{endpoint:sub.endpoint}).then(function(res){
         if(!res.subscribed)return;
-        if(hasUnsaved())showUnsaved(true);  // 保留使用者上次的選擇，等他決定
+        if(hasUnsaved()&&!discard)showUnsaved(true);  // 保留使用者上次的選擇，等他決定
         else if(res.prefs){prefs=Object.assign(prefs,res.prefs);prefs.rules=(prefs.rules||[]).map(normRule);keepRange();renderAll();}
         uiSubscribed();
         showLinked(res.linked);
       });
-    }).catch(function(){});
+    }).then(function(){if(discard)showUnsaved(false);},function(){if(discard)showUnsaved(true,"讀不到原本的設定，請稍後再試");});
   }
   $("pp-retry").addEventListener("click",function(){dirty=true;send();});
-  $("pp-discard").addEventListener("click",function(){showUnsaved(false);restore();});
+  $("pp-discard").addEventListener("click",function(){dirty=false;restore(true);});
   restore();
 })();
 </script>

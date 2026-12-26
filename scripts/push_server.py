@@ -104,9 +104,10 @@ async def subscribe(request):
     sub = body.get("subscription")
     if not valid_subscription(sub):
         return bad_request("無效的訂閱；目前支援 Chrome／Edge、Firefox 與 Safari 的標準推播服務。")
-    if not allow_send(sub["endpoint"]):
-        return JSONResponse({"ok": False, "error": "請稍後再試"}, status_code=429)
     existed = pc.get_sub(sub["endpoint"]) is not None
+    # 已訂閱的裝置只是更新偏好、不會發通知，不佔發送額度；否則載入頁面的追蹤同步會擋掉接著的設定儲存。
+    if not existed and not allow_send(sub["endpoint"]):
+        return JSONResponse({"ok": False, "error": "請稍後再試"}, status_code=429)
     prefs = body.get("prefs")  # None＝不動既有偏好（pushsubscriptionchange 遷移時）
     record = pc.upsert_sub(
         sub,
@@ -114,6 +115,7 @@ async def subscribe(request):
         migrate_from=body.get("migrate_from"),
         ua=request.headers.get("user-agent", ""),
         session_token=request.cookies.get(pc.SESSION_COOKIE) or "",
+        follows_only=body.get("follows_only") is True,
     )
     if record is None:
         return JSONResponse({"ok": False, "error": "登入已失效，請重新載入"}, status_code=401)

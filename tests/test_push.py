@@ -276,6 +276,19 @@ class AccountBindingTest(unittest.TestCase):
         self.assertEqual(pc.get_sub(self.sub("b")["endpoint"])["user_id"], "u1")
         self.assertEqual(pc.subscription_stats()["linked"], 2)
 
+    def test_follow_sync_leaves_the_notification_range_to_the_settings_page(self):
+        org, rules = [{"id": 47, "name": "藝文中心"}], [{"cats": ["演講"]}]
+        pc.upsert_sub(self.sub("a"), prefs={"mode": "all"}, user_id="u1")
+        pc.upsert_sub(self.sub("b"), prefs={"mode": "custom", "rules": rules}, user_id="u1")
+        # Device a still remembers "all" locally and only syncs its followed units.
+        pc.upsert_sub(self.sub("a"), prefs={"mode": "all", "orgs": org}, user_id="u1", follows_only=True)
+        # A device that has just signed in does not impose its own range either.
+        pc.upsert_sub(self.sub("new"), prefs={"mode": "all", "orgs": org}, user_id="u1", follows_only=True)
+        for device in "ab":
+            self.assertEqual(pc.get_sub(self.sub(device)["endpoint"])["prefs"]["mode"], "custom")
+        kept = pc.get_sub(self.sub("a")["endpoint"])["prefs"]
+        self.assertEqual((kept["rules"][0]["cats"], kept["orgs"][0]["id"]), (["演講"], 47))
+
     def test_effective_prefs_use_account_follows(self):
         record = {"user_id": "u1", "prefs": pc.normalize_prefs({"mode": "following", "orgs": []})}
         follows = {"u1": [{"id": 5, "name": "電機系學會"}]}
