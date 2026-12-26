@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 from apify_pool import apify_allocation, pool_status, recommended_interval_hours
-from chumei_lib import INBOX_DIR, ROOT, read_sources_csv
+from chumei_lib import INBOX_DIR, ROOT, read_sources_csv, stories_enabled
 
 
 LEDGER_PATH = ROOT / "state" / "source_fetch_ledger.json"
@@ -56,6 +56,7 @@ def _slug(value: str) -> str:
 def source_registry(*, facebook_interval_hours: float = 168.0) -> list[dict]:
     """Return every independently scheduled source, with stable public ids."""
     sources: list[dict] = []
+    include_stories = stories_enabled()
     for row in read_sources_csv("ig_accounts.csv"):
         if not _active(row):
             continue
@@ -72,6 +73,8 @@ def source_registry(*, facebook_interval_hours: float = 168.0) -> list[dict]:
             "kindLabel": "貼文",
             "targetIntervalHours": 168.0,
         })
+        if not include_stories:
+            continue
         sources.append({
             **common, "id": f"story:{username}", "sourceId": f"ig_{username}",
             "kind": "instagram_story", "backend": "Instagram Stories",
@@ -497,6 +500,9 @@ def build_status_payload(*, refresh_apify: bool = True, now: float | None = None
     pipeline = _read_json(ROOT / "state" / "pipeline.json")
     profile_schedule = _read_json(ROOT / "state" / "instagram_public_profile_schedule.json")
     story_schedule = _read_json(ROOT / "state" / "instagram_apify_stories_schedule.json")
+    if not stories_enabled():
+        story_schedule = {}
+        (pipeline.get("last_results") or {}).pop("stories", None)
     facebook_schedule = _read_json(ROOT / "state" / "facebook_schedule.json")
     social_schedule = _read_json(ROOT / "state" / "social_schedule.json")
     apify = apify_quota(refresh=refresh_apify)

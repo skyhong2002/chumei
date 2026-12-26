@@ -33,6 +33,11 @@ def load_env():
     return merged
 
 
+def stories_enabled():
+    """Default on for existing installations. Only explicit on values opt back in."""
+    return load_env().get("CHUMEI_STORIES_ENABLED", "1").strip().lower() in {"1", "true", "yes", "on"}
+
+
 def now_iso():
     return datetime.now(TZ_TAIPEI).isoformat(timespec="seconds")
 

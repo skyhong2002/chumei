@@ -135,6 +135,10 @@ def refresh_story_output(state=None, now=None):
 
 
 def main():
+    from chumei_lib import stories_enabled
+    if not stories_enabled():
+        print("Stories disabled; skipping fetch_stories")
+        return 0
     ap = argparse.ArgumentParser()
     ap.add_argument("--resolve-limit", type=int, default=15, help="這一輪最多解析幾個新 userid")
     ap.add_argument("--batch-size", type=int, default=48, help="每輪最多查幾個帳號（IG 單次最多 50）")

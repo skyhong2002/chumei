@@ -43,6 +43,25 @@ class AtomicPublicationTests(unittest.TestCase):
         return {str(p.relative_to(self.current)): p.read_bytes()
                 for p in self.current.rglob("*") if p.is_file()}
 
+    def test_disabled_stories_exclude_both_copies_and_block_old_rollback(self):
+        first = self.publish()
+        for tree, filename in [(first, "old.jpg"), (self.source, "new.jpg")]:
+            (tree / "assets/stories").mkdir(parents=True)
+            (tree / "assets/stories" / filename).write_bytes(b"fixture")
+            (tree / "data").mkdir(exist_ok=True)
+            (tree / "data/stories.json").write_text('{"stories":[{"username":"fixture"}]}')
+        with mock.patch.dict(os.environ, CHUMEI_STORIES_ENABLED="0"):
+            second = self.publish()
+            self.assertFalse((second / "assets/stories").exists())
+            self.assertFalse((second / "data/stories.json").exists())
+            with self.assertRaisesRegex(RuntimeError, "stories"):
+                publish_site.rollback(self.root)
+            self.assertEqual(self.current.resolve(), second)
+            self.publish()
+            self.assertEqual(publish_site.rollback(self.root), second)
+        self.assertTrue((first / "assets/stories/old.jpg").is_file())
+        self.assertTrue((self.source / "assets/stories/new.jpg").is_file())
+
     def test_success_preserves_templates_and_caches_and_rolls_back(self):
         first = self.publish()
         (first / "historic.html").write_text("old event URL")

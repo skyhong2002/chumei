@@ -210,6 +210,10 @@ def cover(s):
 
 
 def main():
+    from chumei_lib import stories_enabled
+    if not stories_enabled():
+        print("Stories disabled; skipping make_promo")
+        return 0
     OUT.mkdir(parents=True, exist_ok=True)
     s = stats()
     print(s)

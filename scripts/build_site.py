@@ -17,7 +17,7 @@ from urllib.parse import parse_qsl, unquote, urljoin, urlparse, urlsplit
 
 import requests
 
-from chumei_lib import load_env, now_iso, read_sources_csv, ROOT, TZ_TAIPEI
+from chumei_lib import stories_enabled, load_env, now_iso, read_sources_csv, ROOT, TZ_TAIPEI
 from event_categories import CAT_SLUG, normalize_event_category
 from event_time import (event_end, event_has_not_ended, event_discovery_time,
                         first_valid_evidence_time, validated_evidence_time)
@@ -2782,6 +2782,8 @@ def prerender_story_strip():
                      + (f'<span class="story-count">{len(g)}</span>' if len(g) > 1 else "")
                      + f'</span><span class="story-name">{esc(story_display_name(g[0]["name"]))}</span></button>')
     hidden = "" if items else " hidden"
+    if not stories_enabled():
+        hidden += " data-stories-disabled"
     body = (f'<section id="story-strip" class="story-strip"{hidden} aria-label="社團限時動態">'
             + "".join(items) + "</section>")
     _inject_ssr(SITE / "index.html", "ssr-stories", body)
@@ -3040,6 +3042,12 @@ def prerender_stories():
         groups[s["username"]].append(s)
     flat = [s for u in order for s in groups[u]]
 
+    if not stories_enabled():
+        body = ('<section class="hero" data-stories-disabled><h1>限時動態</h1>'
+                '<p>這個版本不收錄限時動態。</p><a class="btn" href="/events/">瀏覽活動</a></section>')
+        (SITE / "stories/index.html").write_text(page_shell(
+            "限時動態｜竹梅活動觀測站", "這個版本不收錄限時動態。", body, canonical=BASE_URL + "/stories/"))
+        return
     if not flat:
         body = ('<div class="empty-state"><p class="empty-state-title">現在沒有限時動態</p>'
                 '<p class="empty-state-body">限動發布 48 小時後就會下架，晚點再來看看；也可以先逛逛接下來的活動。</p>'
@@ -3183,6 +3191,8 @@ def write_browser_event_bundles(bundle):
 
 
 def main():
+    if not stories_enabled() and ((SITE / "assets/stories").exists() or (SITE / "data/stories.json").exists()):
+        raise RuntimeError("Story cache present; use publish_site.py to build an isolated release")
     events = apply_overrides(load_events())
     # Attach before dedupe so absorbed posts retain their own discovery evidence.
     attach_source_post_times(events)
