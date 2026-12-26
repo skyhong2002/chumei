@@ -1286,6 +1286,15 @@ video.post-attachment { background: #151515; }
 
 /* ---------- 貼文河道（Threads 式） ---------- */
 /* 橫滑不要變成瀏覽器的上一頁/下一頁導覽手勢 */
+.feed-skip {
+  position: fixed; top: 8px; left: 12px; z-index: 110; transform: translateY(-150%);
+  padding: 10px 16px; border-radius: var(--radius-md); background: var(--color-surface-raised);
+}
+.feed-skip:focus { transform: none; }
+#feed-order {
+  flex: none; margin: 0 14px 4px; color: var(--color-text-secondary);
+  font-size: .875rem; line-height: 1.4; text-align: center;
+}
 html:has(.feed-main) { overscroll-behavior-x: none; }
 .feed-main .story-strip, .feed-main .feed-tabs-row, .post-feed {
   max-width: 660px; margin-left: auto; margin-right: auto;

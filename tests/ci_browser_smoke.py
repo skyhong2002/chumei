@@ -180,6 +180,13 @@ def main():
                     assert response.status == 200, (path, response.status)
                     assert page.locator('h1').first.is_visible(), path
                     if path == '/':
+                        page.keyboard.press('Tab')
+                        assert page.locator('.feed-skip:focus').count() == 1
+                        page.keyboard.press('Enter')
+                        assert page.locator('#feed-order:focus').count() == 1
+                        assert '依收錄時間排序' in page.locator('#feed-order').inner_text()
+                        page.keyboard.press('Tab')
+                        assert page.locator('#post-feed :focus').count() == 1
                         check_column_windows(page)
                         check_feed_layout(page)
                 page.goto(origin + '/events/', wait_until='networkidle')
