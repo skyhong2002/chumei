@@ -536,9 +536,7 @@ button.btn.btn-primary{background:var(--color-action-primary)}
     var count=$("notify-follow-count");
     if(count) count.textContent="（"+(prefs.orgs||[]).length+"）";
   }
-  window.addEventListener("chumei-follow-change",function(event){
-    // 追蹤同步會送出整份本機設定，成功就代表先前沒存成的變更也送到了
-    if(event.detail&&event.detail.pushSynced&&!dirty&&!sending) showUnsaved(false);
+  window.addEventListener("chumei-follow-change",function(){
     try{var s=JSON.parse(localStorage.getItem("push-prefs")||"null"); if(s&&Array.isArray(s.orgs)) prefs.orgs=s.orgs;}catch(e){}  // 本機沒有名單不等於名單是空的
     // 還沒自己選過範圍時，有追蹤單位就用推薦的「只看追蹤單位」。只會縮小：清空名單不會自動放寬成全部
     if(!modeChosen&&!subscribed&&!prefs.rules.length&&(prefs.orgs||[]).length) prefs.mode="following";
@@ -695,12 +693,16 @@ button.btn.btn-primary{background:var(--color-action-primary)}
       if(!sub)return;
       return post("/push/status",{endpoint:sub.endpoint}).then(function(res){
         if(!res.subscribed)return;
-        if(hasUnsaved()&&!discard)showUnsaved(true);  // 保留使用者上次的選擇，等他決定
-        else if(res.prefs){prefs=Object.assign(prefs,res.prefs);prefs.rules=(prefs.rules||[]).map(normRule);keepRange();renderAll();}
         uiSubscribed();
         showLinked(res.linked);
+        if(hasUnsaved()&&!discard){showUnsaved(true);return;}  // 保留使用者上次的選擇，等他決定
+        if(!res.prefs||!["all","following","custom"].includes(res.prefs.mode))return;
+        prefs=Object.assign(prefs,res.prefs);prefs.rules=(prefs.rules||[]).map(normRule);keepRange();renderAll();
+        return true;
       });
-    }).then(function(){if(discard)showUnsaved(false);},function(){if(discard)showUnsaved(true,"讀不到原本的設定，請稍後再試");});
+    }).catch(function(){return false;}).then(function(restored){
+      if(discard)showUnsaved(!restored,restored?"":"讀不到原本的設定，請稍後再試");
+    });
   }
   $("pp-retry").addEventListener("click",function(){dirty=true;send();});
   $("pp-discard").addEventListener("click",function(){dirty=false;restore(true);});

@@ -568,6 +568,56 @@ async def unreadable_reply(page, size):
     await expect(unsaved).to_be_hidden()
 
 
+@flow('pending notify: discard needs a subscription and saved preferences', push='on')
+async def missing_subscription(page, size):
+    result = {'ok': True, 'subscribed': True, 'prefs': {'mode': 'following', 'rules': []}}
+    await page.route('**/push/status', lambda route: route.fulfill(json=result))
+    await page.route('**/push/subscribe', lambda route: route.fulfill(status=429, json={'ok': False}))
+    await page.goto('/notify/')
+    await expect(page.locator('input[value="following"]')).to_be_checked()
+    await page.locator('input[value="all"]').check()
+    warning = page.locator('#pp-unsaved')
+    await expect(warning).to_be_visible()
+    await page.evaluate("""async () => {
+        const pm = (await navigator.serviceWorker.ready).pushManager;
+        window.reconnect = pm.getSubscription;
+        pm.getSubscription = async () => null;
+    }""")
+    for state in ('missing', 'unsubscribed', 'no prefs'):
+        if state == 'unsubscribed':
+            await page.evaluate('async () => { (await navigator.serviceWorker.ready).pushManager.getSubscription = window.reconnect; }')
+            result.update(subscribed=False)
+            del result['prefs']
+        if state == 'no prefs':
+            result.update(subscribed=True)
+        await page.locator('#pp-discard').click()
+        await expect(warning).to_contain_text('讀不到原本的設定')
+        await expect(warning).to_be_visible()
+        await expect(page.locator('input[value="all"]')).to_be_checked()
+        assert await page.evaluate("localStorage.getItem('push-prefs-unsaved')") == '1', state
+
+
+@flow('pending notify: a successful follow sync after reload cannot confirm a failed range save', push='on')
+async def pending_range(page, size):
+    prefs = {'mode': 'following', 'orgs': [], 'rules': []}
+    await page.route('**/push/status', lambda route: route.fulfill(json={'ok': True, 'subscribed': True, 'prefs': prefs}))
+    await page.route('**/push/subscribe', lambda route: route.fulfill(json={'ok': True}) if
+                     route.request.post_data_json.get('follows_only') else route.fulfill(status=429, json={'ok': False}))
+    await page.goto('/notify/')
+    await expect(page.locator('input[value="following"]')).to_be_checked()
+    await page.locator('input[value="all"]').check()
+    await expect(page.locator('#pp-unsaved')).to_be_visible()
+    for path in ('/auth/follows', '/auth/follows/sync'):
+        await page.route('**' + path, lambda route: route.fulfill(json={'ok': True, 'authenticated': True, 'following': []}))
+    async with page.expect_response(lambda r: r.url.endswith('/push/subscribe') and r.ok) as response:
+        await page.reload()
+    assert (await response.value).request.post_data_json['follows_only']
+    await page.wait_for_load_state('networkidle')
+    await expect(page.locator('input[value="all"]')).to_be_checked()
+    assert await page.evaluate("localStorage.getItem('push-prefs-unsaved')") == '1'
+    await expect(page.locator('#pp-unsaved')).to_be_visible()
+
+
 @flow('fix5 notify: reloading before the save is confirmed does not lose the change', push='on')
 async def reload_during_save(page, size):
     prefs = {'mode': 'following', 'orgs': [{'id': 47, 'name': '陽明交大藝文中心'}], 'rules': []}

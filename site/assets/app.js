@@ -1950,7 +1950,7 @@
     try {
       var kept = JSON.parse(sessionStorage.getItem(key) || "null");
       sessionStorage.removeItem(key);
-      if (bad && kept) Object.keys(kept).forEach(function (name) { 
+      if (bad && kept) Object.keys(kept).forEach(function (name) {
         var field = form.elements[name];
         if (!field) return;
         if (field.type === "checkbox") field.checked = !!kept[name];  // 公開設定要跟著保留，不然會悄悄變回原值
@@ -3762,7 +3762,6 @@
           body: JSON.stringify({ subscription: sub.toJSON(), prefs: p, follows_only: true })  // 通知範圍只由 /notify/ 儲存
         }).then(function (r) {
           if (!r.ok) throw new Error("push sync refused");
-          window.dispatchEvent(new CustomEvent("chumei-follow-change", { detail: { pushSynced: true } }));
         });
       }).catch(function () {
         window.dispatchEvent(new CustomEvent("chumei-push-unsaved"));
