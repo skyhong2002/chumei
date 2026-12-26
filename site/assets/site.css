@@ -2746,6 +2746,7 @@ main.prose > .sub-jump { max-width: none; }
 .message-card p { margin: 0 0 18px; font-size: 1.05rem; color: var(--color-text-primary); }
 .message-card .actions { margin: 0; }
 details.privacy-note { margin-top: 18px; }
+#removal { scroll-margin-top: 120px; }
 details.privacy-note summary, .contrib-crawl-basis summary { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; font-weight: 600; color: var(--color-text-brand); }
 details.privacy-note p { margin: 0; line-height: 1.7; }
 .account-danger summary { cursor: pointer; list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 4px 16px; flex-wrap: wrap; min-height: 44px; }

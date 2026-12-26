@@ -1724,9 +1724,9 @@ def _submissions_html(items: list[dict], notice: str | None, user_id: str | None
         <p class="eyebrow">回報連結</p>
         <h2>看到活動，貼連結給竹梅</h2>
         <p>IG／FB／Threads 貼文、公告頁或報名表都可以；也可以直接貼社團或單位的<strong>帳號主頁</strong>。</p>
-        <details class="privacy-note" id="removal">
+        <details class="privacy-note">
           <summary>更正、要求移除或停止收錄帳號</summary>
-          <p>請直接寫信給站長，附上連結、您與內容的關係及理由。請勿使用公開投稿表單。</p>
+          <p id="removal">請直接寫信給站長，附上連結、您與內容的關係及理由。請勿使用公開投稿表單。</p>
           <p><a href="mailto:{contact}?{html.escape(draft)}">開啟郵件草稿</a>，確認後請自行寄出。也可以直接寄到 {contact}。</p>
         </details>
         {alert}
