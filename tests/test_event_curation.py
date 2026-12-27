@@ -19,6 +19,35 @@ def event(eid, start="2026-09-02T00:00:00+08:00", end="2026-09-07T23:59:59+08:00
 
 
 class CurationTests(unittest.TestCase):
+    def test_explicit_rejection_holds_old_pages_and_redirects_without_pruning_history(self):
+        missing = "evt_nyculife_demo123abc45"
+        current, alias, redirect, kept, restored = [f"evt_{i:012x}" for i in range(5)]
+        rows = [{"event_id": eid, "field": "status", "value": "rejected"}
+                for eid in (missing, current, alias, restored)]
+        rows.append({"event_id": restored, "field": "status", "value": "published"})
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(b, "SITE", Path(tmp)), \
+                mock.patch.object(b, "read_sources_csv", return_value=rows), \
+                mock.patch("chumei_lib.legacy_report_urls", return_value={}):
+            for eid in (missing, current, alias, redirect, kept, restored):
+                directory = b.SITE / "event" / eid
+                directory.mkdir(parents=True)
+                for name in ("index.html", "event.ics"):
+                    (directory / name).write_text("old-event")
+            write_merged_event_pages([event(missing, merged_event_ids=[redirect])], b.SITE, b.BASE_URL)
+            held = set()
+            events = b.apply_overrides([event(current), event(restored, merged_event_ids=[alias])], held=held)
+            ids = {e["id"] for e in events}
+            self.assertEqual(ids, {restored})
+            urls = b.mask_legacy_reports(held, ids)
+            b.refresh_legacy_event_seo(ids, urls, held)
+            write_merged_event_pages(events, b.SITE, b.BASE_URL)
+            for eid in (missing, current, alias, redirect):
+                directory = b.SITE / "event" / eid
+                self.assertIn("活動暫停顯示", (directory / "index.html").read_text())
+                self.assertNotIn("old-event", (directory / "event.ics").read_text())
+            for eid in (kept, restored):
+                self.assertEqual((b.SITE / "event" / eid / "index.html").read_text(), "old-event")
+
     def test_only_explicit_ids_merge_and_every_source_survives(self):
         events = [event("a"), event("b"), event("other-session")]
         rows = [{"event_id": "b", "canonical_id": "a"}]
