@@ -1,3 +1,4 @@
+import os
 import sys
 import unittest
 import tempfile
@@ -12,6 +13,24 @@ import run_pipeline
 
 
 class RunPipelineTests(unittest.TestCase):
+    @mock.patch.dict(os.environ, CHUMEI_STORIES_ENABLED="0")
+    def test_no_story_fetches_or_priority_sources_when_disabled(self):
+        import fetch_stories_public
+        import source_status
+        with tempfile.TemporaryDirectory() as td, \
+             mock.patch.object(run_pipeline, "STATE", Path(td) / "pipeline.json"), \
+             mock.patch.object(sys, "argv", ["run_pipeline.py"]), \
+             mock.patch.object(run_pipeline, "pool_status", return_value={}), \
+             mock.patch.object(run_pipeline, "recommended_interval_hours", return_value=168), \
+             mock.patch.object(run_pipeline, "round_budget_usd", return_value=0), \
+             mock.patch.object(run_pipeline, "run_step", return_value=True) as step:
+            self.assertEqual(run_pipeline.run_pipeline(), 0)
+            self.assertEqual(fetch_stories_public.main(), 0)
+        self.assertNotIn("stories", [call.args[0] for call in step.call_args_list])
+        kinds = {row["kind"] for row in source_status.source_registry()}
+        self.assertIn("instagram_profile", kinds)
+        self.assertNotIn("instagram_story", kinds)
+
     def test_steps_run_with_the_orchestrators_interpreter(self):
         with mock.patch.object(run_pipeline.subprocess, "run") as run, mock.patch("builtins.print"):
             run.return_value.returncode = 0

@@ -15,7 +15,7 @@ from pathlib import Path
 
 from apify_pool import (SOURCE_COST_ESTIMATE_USD, pool_status, recommended_interval_hours,
                         round_budget_usd)
-from chumei_lib import read_sources_csv
+from chumei_lib import read_sources_csv, stories_enabled
 from publish_site import exclusive_lock
 from pipeline_state import atomic_json
 
@@ -124,7 +124,7 @@ def run_pipeline():
 
         # 限時動態不使用本站 IG 帳號：先查免費限動檢視網站，查不到的到期帳號
         # 再交給 Apify Actor；社群每貢獻一個可用帳號就增加三個處理槽位。
-        if (ROOT / "scripts" / "fetch_stories_public.py").exists():
+        if stories_enabled() and (ROOT / "scripts" / "fetch_stories_public.py").exists():
             results["stories"] = run_step(
                 "stories", ["fetch_stories_public.py", "--max-accounts", str(ig_batch)]
             )

@@ -59,6 +59,10 @@ def find_post_html(page, query, predicate):
 
 
 def render():
+    from chumei_lib import stories_enabled
+    if not stories_enabled():
+        print("Stories disabled; skipping render_promo_home")
+        return 0
     stories = [
         ("nycu_harmonica", "竹韻口琴社", "nycu", data_url(PROMO / "bamboo-story-2026-08-09.png")),
         ("nthu_rainbowclub", "彩虹同志社", "nthu", "/assets/stories/3973509950880433200.jpg"),

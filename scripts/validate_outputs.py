@@ -6,6 +6,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+from chumei_lib import stories_enabled
 from site_paths import build_site_dir
 
 SITE = build_site_dir()
@@ -63,6 +64,13 @@ def validate_quality_report(site, bundle):
 
 def main():
     errors = 0
+    if not stories_enabled():
+        if (SITE / "assets/stories").exists() or (SITE / "data/stories.json").exists():
+            return fail("stories disabled but media or data present")
+        for page in ("index.html", "stories/index.html"):
+            text = (SITE / page).read_text()
+            if "data-stories-disabled" not in text or "/assets/stories/" in text or "/data/stories.json" in text:
+                return fail(f"stories disabled but stale markup in {page}")
 
     try:
         bundle = json.loads((SITE / "data" / "events.json").read_text())
