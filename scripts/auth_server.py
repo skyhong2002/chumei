@@ -1714,11 +1714,21 @@ def _submissions_html(items: list[dict], notice: str | None, user_id: str | None
         form = '<p class="login-lead">登入後回報連結</p><div class="login-options">' + "".join(btns) + "</div>"
     else:
         form = ""
+    contact = "sky.cs14@nycu.edu.tw"
+    draft = urlencode({
+        "subject": "竹梅活動更正或移除要求",
+        "body": "希望更正、移除單篇或停止收錄整個帳號：\r\n活動、貼文或帳號連結：\r\n身分（作者、主辦單位或其他）：\r\n理由：",
+    }, quote_via=quote)
     return f"""
         <div class="submit-main">
         <p class="eyebrow">回報連結</p>
         <h2>看到活動，貼連結給竹梅</h2>
         <p>IG／FB／Threads 貼文、公告頁或報名表都可以；也可以直接貼社團或單位的<strong>帳號主頁</strong>。</p>
+        <details class="privacy-note">
+          <summary>更正、要求移除或停止收錄帳號</summary>
+          <p id="removal">請直接寫信給站長，附上連結、您與內容的關係及理由。請勿使用公開投稿表單。</p>
+          <p><a href="mailto:{contact}?{html.escape(draft)}">開啟郵件草稿</a>，確認後請自行寄出。也可以直接寄到 {contact}。</p>
+        </details>
         {alert}
         {form}
         </div>
