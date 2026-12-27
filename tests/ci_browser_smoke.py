@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 import threading
 from urllib.parse import urlparse
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -180,6 +180,16 @@ def main():
                     assert response.status == 200, (path, response.status)
                     assert page.locator('h1').first.is_visible(), path
                     if path == '/':
+                        page.keyboard.press('Tab')
+                        expect(page.locator('.feed-skip:focus')).to_be_in_viewport(ratio=1)
+                        page.keyboard.press('Enter')
+                        assert page.locator('#feed-order:focus').count() == 1
+                        assert page.locator('#feed-order').inner_text() == '依收錄時間排序，晚收超過 14 天則按發文時間。'
+                        page.keyboard.press('Tab')
+                        if viewport['width'] < 700:
+                            assert page.locator('.feed-filters summary:focus').count() == 1
+                            page.keyboard.press('Tab')
+                        assert page.locator('#post-feed :focus').count() == 1
                         check_column_windows(page)
                         check_feed_layout(page)
                 page.goto(origin + '/events/', wait_until='networkidle')
