@@ -19,6 +19,7 @@ import requests
 
 from chumei_lib import stories_enabled, load_env, now_iso, read_sources_csv, ROOT, TZ_TAIPEI
 from event_categories import CAT_SLUG, normalize_event_category
+from free_meals import meal_evidence
 from event_time import (event_end, event_has_not_ended, event_discovery_time,
                         first_valid_evidence_time, validated_evidence_time)
 from data_quality import (missing_venue, apply_quality_reviews, event_quality_issues,
@@ -200,6 +201,11 @@ def _post_norm_texts():
 
 
 def dedupe(events):
+    def meal_slot(event):
+        return (event.get("start_at"), event.get("end_at"), bool(event.get("all_day")),
+                event.get("campus"), event.get("venue"))
+
+    slots_by_post = {_post_key(e): meal_slot(e) for e in events}
     events = merge_reviewed_events(events)
     def score(e):
         plat = {"api": 3, "bulletin": 1}.get(e["source"]["platform"], 0)
@@ -334,6 +340,19 @@ def dedupe(events):
     out = []
     for grp in by_day.values():
         out += merge_bucket(grp, same_event)
+    for event in out:
+        # Title/date deduplication is looser than evidence for a specific meal.
+        # Suppress contradictory announcements regardless of discovery order.
+        sources = [event["source"], *event.get("alt_posts", [])]
+        event.pop("free_meal", None)
+        conflict = any(p.get("free_meal") is False for p in sources)
+        for post in sources:
+            offered = post.pop("free_meal", None)
+            key = post.get("source_id"), post.get("post_id")
+            same_session = post is event["source"] or (
+                not missing_venue(event) and slots_by_post.get(key) == meal_slot(event))
+            if offered and not conflict and same_session:
+                event["free_meal"] = post["free_meal"] = True
     return out
 
 
@@ -1815,7 +1834,22 @@ def attach_source_post_times(events):
     inbox = {(p["source_id"], p["post_id"]): p for p in iter_inbox()}
     now = now_iso()
     records = event_post_records(events, now)
+    counts = Counter(_post_key(e) for e in events)
     for event in events:
+        # Derive this from the original announcement, including previously cached events.
+        # A multi-event post does not establish which session includes food.
+        key = _post_key(event)
+        event.pop("free_meal", None)
+        src = event["source"]
+        src.pop("free_meal", None)
+        # NYCU LIFE refreshes the structured original, but its inbox copy is append-only.
+        text = ("\n".join([event.get("title") or "", event.get("description") or ""])
+                if key[0] == "nycu_life_api" else inbox.get(key, {}).get("text"))
+        evidence = meal_evidence(text, src.get("url"))
+        if evidence is False or (evidence and counts[key] == 1 and not event.get("post_recurrings")):
+            src["free_meal"] = evidence
+            if evidence:
+                event["free_meal"] = True
         for src in [event.get("source") or {}] + event.get("alt_posts", []):
             key = (src.get("source_id"), src.get("post_id"))
             src.update(post_time_details(inbox.get(key, {}), now, records.get(key)))
@@ -2912,7 +2946,7 @@ def prerender_soon(events, shown=16):
                 f'<strong>{esc(e["title"])}</strong><span class="soon-where">{school_tag(e.get("school"))}{esc(place_label(e) or "地點見活動頁")}</span></a>')
 
     body = ('<section id="home-soon" class="home-soon" aria-labelledby="soon-heading"><header><h2 id="soon-heading">接下來的活動</h2>'
-            '<nav aria-label="活動入口"><a href="/events/nthu/">清大</a><a href="/events/nycu/">陽明交大</a><a href="/events/talks/">演講</a>'
+            '<nav aria-label="活動入口"><a href="/events/meals/">免費餐點</a><a href="/events/nthu/">清大</a><a href="/events/nycu/">陽明交大</a><a href="/events/talks/">演講</a>'
             '<a class="soon-all" href="/events/">看全部</a></nav></header>'
             f'<div class="soon-cards">{"".join(card(e) for e in rows)}</div></section>') if rows else ""
     _inject_ssr(SITE / "index.html", "ssr-soon", body)
@@ -3046,6 +3080,45 @@ def period_section(events):
             + ''.join(f'<a class="agd-ev ev-{esc(e.get("school") or "")}" href="/event/{e["id"]}/">'
                       f'<span class="agd-when">{period_label(e)}</span><span class="agd-main">'
                       f'<span class="agd-title">{esc(e["title"])}</span></span></a>' for e in events) + '</section>')
+
+
+def meal_rows(events, now):
+    from safe_outbound import parse_public_url, UnsafeURL
+    rows = []
+    for e in events:
+        if not e.get("free_meal") or not event_has_not_ended(e, now):
+            continue
+        sources = [e["source"], *e.get("alt_posts", [])]
+        url = next((p.get("url") for p in sources if p.get("free_meal")), None)
+        try:
+            parse_public_url(url)
+        except UnsafeURL:
+            continue
+        image = (f'<img src="{html.escape(e["poster_image"])}" alt="" loading="lazy">'
+                 if e.get("poster_image") else "")
+        rows.append(
+            f'<article class="meal-row" data-expires="{event_end(e).isoformat()}">{image}<div>'
+            f'<p>{html.escape(_ev_when(e))} · {html.escape(place_label(e) or "地點見公告")}</p>'
+            f'<h2><a href="/event/{html.escape(e["id"])}/">{html.escape(e["title"])}</a></h2>'
+            f'<p>{html.escape(e.get("organizer") or "主辦見公告")} · '
+            f'<a href="{html.escape(url)}" rel="noopener">查看原始公告 ↗</a></p></div></article>')
+    return "".join(rows)
+
+
+def build_meals_page(events, now):
+    from search_discovery import hub_links
+    rows = meal_rows(events, now)
+    path = "/events/meals/"
+    title = "免費便當與餐點"
+    desc = "只列原始公告明寫免費供餐的活動。活動本身可能收費，報名資格和餐點數量請看原始公告。"
+    content = (f'<section class="hero"><h1>{title}</h1><p>{desc}</p>{hub_links("meals")}</section>'
+               f'<section class="hub-list" aria-label="免費餐點活動">{rows}'
+               f'<p id="meal-empty" class="empty"{" hidden" if rows else ""}>目前沒有明確提供免費餐點的活動。'
+               '<a href="/events/">看全部活動</a></p></section>')
+    target = SITE / "events/meals/index.html"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(page_shell(title + "｜竹梅活動觀測站", desc, content, canonical=BASE_URL + path))
+    return path
 
 
 def prerender_events(events):
@@ -3263,7 +3336,7 @@ EVENT_INDEX_FIELDS = (
     "id", "title", "start_at", "end_at", "all_day", "schedule_kind", "school",
     "campus", "category", "organizer", "organizer_type", "org_id", "org_name",
     "venue", "summary", "description", "reg", "fee", "price", "poster_image", "cover_image",
-    "image_kind", "geo",
+    "image_kind", "geo", "free_meal",
 )
 
 
@@ -3335,9 +3408,10 @@ def main():
                                   (SITE / "assets/stories").exists() or (SITE / "data/stories.json").exists()):
         raise RuntimeError("Stories disabled; use publish_site.py to build an isolated release")
     held = set()
-    events = apply_overrides(load_events(held=held))
-    # Attach before dedupe so absorbed posts retain their own discovery evidence.
+    events = load_events(held=held)
+    # Read announcement evidence before editorial overrides and session merges.
     attach_source_post_times(events)
+    events = apply_overrides(events)
     events = dedupe(events)
     quality_candidates = events
     apply_quality_reviews(quality_candidates, read_sources_csv("event_quality_reviews.csv"))
@@ -3478,6 +3552,7 @@ def main():
     from search_discovery import build_search_pages, write_search_sitemap
     hub_paths = build_search_pages(SITE, events, build_now, BASE_URL, page_shell, _ev_list_row,
                                    timed_rows=lambda rows: day_rows_html(rows, build_now, near=False))
+    hub_paths.append(build_meals_page(events, build_now))
     canonicalize_shared_shell()
     version_static_assets()
 

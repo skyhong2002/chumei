@@ -196,6 +196,15 @@ def main():
                 page.locator('#search').fill('CI 同名說明會')
                 page.wait_for_function("document.querySelectorAll('a[href=\"/event/evt_000000000000/\"]').length > 0")
                 assert page.locator('a[href="/event/evt_000000000001/"]').count() > 0
+                for path in ('/', '/events/'):
+                    page.goto(origin + path, wait_until='networkidle')
+                    shortcut = page.locator('a[href="/events/meals/"]:visible').first
+                    shortcut.click(timeout=4000)
+                    page.wait_for_url(origin + '/events/meals/')
+                    assert page.locator('.meal-row').count() == 1
+                    assert page.locator('.meal-row a[href="https://example.com/ci/2"]').is_visible()
+                    assert page.locator('.meal-row img').count() == 0
+                    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
                 assert not errors, errors
                 context.close()
             browser.close()

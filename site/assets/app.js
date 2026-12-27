@@ -749,6 +749,13 @@
   initKeptForms();
   initDetailTiming();
   initSoon();
+  var mealEmpty = document.getElementById("meal-empty");
+  if (mealEmpty) {
+    document.querySelectorAll(".meal-row").forEach(function (row) {
+      if (Date.parse(row.dataset.expires) <= Date.now()) row.remove();
+    });
+    mealEmpty.hidden = !!document.querySelector(".meal-row");
+  }
   initStories();
   initSources();
   initFeed();
