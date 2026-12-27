@@ -6,6 +6,7 @@ the publisher never floods a new channel with the existing catalogue.
 
 import argparse
 import html
+from public_contacts import public_text
 from site_paths import published_site_dir
 
 import json
@@ -231,7 +232,7 @@ def formal_source_name(name):
 
 def format_source(event):
     source = event.get("source") or {}
-    name = formal_source_name(event.get("source_name"))
+    name = formal_source_name(public_text(event.get("source_name")))
     if not name:
         name = str(source.get("source_id") or "").strip()
     platform = event.get("source_platform") or source.get("platform") or ""
@@ -320,7 +321,7 @@ def format_recurrings_line(event):
 
 def attach_original(header, original_text, first_limit):
     """原文引用只附在第一則訊息內；放不下就截斷——不再溢出成後續孤兒訊息。"""
-    chunks = split_text(original_text)
+    chunks = split_text(public_text(original_text))
     if not chunks:
         return [header]
     quote, truncated = chunks[0], len(chunks) > 1

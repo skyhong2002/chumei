@@ -14,6 +14,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 from pathlib import Path
 
+from public_contacts import minimize_contacts
 from event_categories import normalize_event_category
 from chumei_lib import iter_inbox, load_env, now_iso, ROOT, TZ_TAIPEI
 from llm_gateway import chat_json, extraction_model, load_schema
@@ -65,6 +66,7 @@ Event 欄位：
 - confidence: 0–1，你對「這是活動＋欄位正確」的整體信心。海報字看不清、時間要猜的 → 調低。
 
 規則：
+- 個資最小化適用所有欄位和例行時段。只保留主辦單位及公開講者姓名，不收錄私人電話、私人 email、LINE ID、參加者名單、被標記的學生帳號、留言或私人生活內容。聯絡方式改寫成「詳見主辦單位頁面」。
 - 已結束的活動（貼文日期看來是回顧）→ is_event: false。
 - 「報名／徵才期間」的截止日**不是**活動日期。貼文若只寫報名時段、沒寫活動本身何時舉行 → is_event: false（或該場 start_at: null 且 confidence ≤ 0.4）。
 - 「報名開始／開放報名」的時間不可填進 registration_deadline；只有明確的截止（「截止」「止」「額滿為止」不算日期）才填。
@@ -282,9 +284,10 @@ def _extract_item(env, item, *, before_request=None):
             },
             "status": "review" if needs_review else "published",
         })
-    events = [normalize_event_category(e) for e in events]
+    events = [normalize_event_category(minimize_contacts(e)) for e in events]
     recurrings = []
     for rc in (parsed.get("recurrings") or []):
+        minimize_contacts(rc)
         try:
             wd = int(rc.get("weekday"))
         except (TypeError, ValueError):
