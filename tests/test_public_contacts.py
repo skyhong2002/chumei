@@ -67,6 +67,18 @@ class PublicContactsTests(unittest.TestCase):
         text = '2026-09-12 09:00 至 12:00。https://example.org/@club/event/abc'
         self.assertEqual(build_site.display_text(text), text)
 
+    def test_landline_area_code_parentheses_preserve_non_contact_text(self):
+        from public_contacts import minimize_contacts, NOTICE, public_text
+        from urllib.parse import quote
+        for phone in ('電話：（０２）００００－００００', '電話：(０２)００００－００００',
+                      'TEL:（02)0000-0000', '聯絡人：(03）000-0000'):
+            with self.subTest(phone=phone):
+                self.assertEqual(public_text('講座（Ａ） ' + phone + '。'), '講座（Ａ） ' + NOTICE + '。')
+                url = 'https://example.org/?contact=' + quote(phone)
+                self.assertIsNone(minimize_contacts(dict(registration_url=url))['registration_url'])
+        for text in ('場次（０２）００００－００００', '電話：（０２）分機', '報名（2026-09-12）'):
+            self.assertEqual(public_text(text), text)
+
     def test_model_response_is_minimized_before_caching(self):
         event = dict(title='分享會', summary='聯絡 0912-345-678', description='講師：陳老師，LINE ID: example_123',
                      source_timezone='Asia/Taipei', start_at='2026-09-12T09:00:00+08:00',

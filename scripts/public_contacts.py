@@ -25,7 +25,7 @@ _CONTACT = re.compile(
     re.I)
 
 
-_FOLD = str.maketrans("０１２３４５６７８９－–—‑＋　", "0123456789----+ ")
+_FOLD = str.maketrans("０１２３４５６７８９－–—‑＋　（）", "0123456789----+ ()")
 _WIDTH = str.maketrans({c: c - 0xFEE0 for c in range(ord("Ａ"), ord("ｚ") + 1)})
 
 
