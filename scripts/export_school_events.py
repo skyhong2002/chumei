@@ -5,11 +5,19 @@ import csv
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+import re
 
 from public_contacts import minimize_contacts
 
 COLUMNS = "platform,source_id,tier,scope,valid_from,valid_until,revoked_at".split(",")
 FACTS = ("id", "title", "start_at", "end_at", "all_day", "venue", "school", "campus", "category")
+
+
+def _grant_time(value):
+    # fromisoformat silently carries overflowing offset minutes and seconds.
+    if not re.search(r"(?:Z|[+-]\d{2}(?::?[0-5]\d){0,2}(?:[.,]\d+)?)\Z", value):
+        raise ValueError("Invalid grant offset")
+    return datetime.fromisoformat(value)
 
 
 def eligible_sources(path, tiers, now):
@@ -28,7 +36,7 @@ def eligible_sources(path, tiers, now):
                     or row["tier"] not in tiers or row["scope"] != "event_facts" or row["revoked_at"] != ""):
                 continue
             try:
-                start, end = (datetime.fromisoformat(row[k]) for k in ("valid_from", "valid_until"))
+                start, end = (_grant_time(row[k]) for k in ("valid_from", "valid_until"))
                 if start <= now < end:
                     allowed.add(key)
             except (TypeError, ValueError):

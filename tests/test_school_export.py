@@ -5,14 +5,30 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from event_curation import merge_reviewed_events
+from export_school_events import eligible_sources
 
 
 class SchoolExportTests(unittest.TestCase):
+    def test_roster_offsets_are_checked_before_normalization(self):
+        now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        rows = """platform,source_id,tier,scope,valid_from,valid_until,revoked_at
+api,bad_start,official,event_facts,2026-01-01T09:00+08:60,2027-01-01T00:00Z,
+api,bad_end,official,event_facts,2025-01-01T00:00Z,2026-01-01T00:00-0060,
+api,bad_seconds,official,event_facts,2025-01-01T00:00+08:59:60,2027-01-01T00:00Z,
+api,active,official,event_facts,2026-01-01T05:45+05:45,2025-12-31T20:31-0330,
+api,expired,official,event_facts,2025-01-01T00:00Z,2026-01-01T08:00+08:00,
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            roster = Path(tmp) / "fixture.csv"
+            roster.write_text(rows)
+            self.assertEqual(eligible_sources(roster, ["official"], now), {("api", "active")})
+
     def test_export_only_when_every_contributing_source_is_eligible(self):
         def event(sid, platform="instagram", **extra):
             return dict(id=sid, title="講座", start_at="2099-05-01T09:00:00+08:00",
