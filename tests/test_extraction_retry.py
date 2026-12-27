@@ -34,6 +34,15 @@ def http_error(status, body="", headers=None):
 
 
 class RetryTests(unittest.TestCase):
+    def test_inbox_validation_error_never_copies_input_values(self):
+        import chumei_lib
+        bad = {"text": "synthetic-private-text", "images": ["https://example.org/private-image"]}
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(chumei_lib, "INBOX_DIR", Path(directory)):
+            with self.assertRaisesRegex(ValueError, "post_id") as error:
+                chumei_lib.append_inbox("fixture", [bad])
+            self.assertNotIn("synthetic-private-text", str(error.exception))
+            self.assertNotIn("private-image", str(error.exception))
+
     def test_parser_positions_never_open_http_circuits(self):
         for length in (400, 402, 428, 502):
             with self.subTest(length=length):

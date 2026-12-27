@@ -298,7 +298,11 @@ def _extract_item(env, item, *, before_request=None):
                                "venue": rc.get("venue"), "note": rc.get("note"),
                                "source": {"platform": item["platform"], "url": item["url"],
                                           "source_id": source_id, "post_id": post_id}})
+    clean = {"submission_note_excluded": True} if source_id == "user_submission" else {}
+    for event in events:
+        event["extraction"].update(clean)
     return source_id, post_id, {
+        **clean,
         "prompt_version": PROMPT_VERSION, "ts": now_iso(),
         "model": model, "model_alias": alias, "events": events, "recurrings": recurrings,
     }
@@ -346,7 +350,7 @@ def process_item(env, item, lock=None, caches=None, *, reserve=None):
         # Publish independently of the result-cache save (which can fail/crash).
         record_gateway_failure(GATEWAY_STATE, result)
         # A failed prompt upgrade must not remove existing historical activities.
-        for field in ("events", "recurrings"):
+        for field in ("events", "recurrings", "submission_note_excluded"):
             if field in previous:
                 result[field] = previous[field]
     first_seen = (previous.get("first_seen") or item.get("first_seen")

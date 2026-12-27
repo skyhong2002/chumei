@@ -30,7 +30,7 @@ from urllib.parse import urlsplit
 
 import requests
 
-from chumei_lib import ROOT, TZ_TAIPEI, append_inbox, iter_inbox, load_env, now_iso, read_sources_csv
+from chumei_lib import legacy_report_urls, safe_snapshot_events, ROOT, TZ_TAIPEI, append_inbox, iter_inbox, load_env, now_iso, read_sources_csv
 from llm_gateway import chat_json, file_data_url, load_schema, review_model
 from submissions import MAX_ATTEMPTS, SubmissionStore, classify_url, normalize_url
 from extraction_retry import (RequestDeferred, admit_gateway_request, error_record,
@@ -95,7 +95,7 @@ def load_events_index():
     if not EVENTS_JSON.exists():
         return {"by_id": {}, "by_source": {}, "by_url": {}, "events": [], "generated_at": ""}
     data = json.loads(EVENTS_JSON.read_text())
-    events = data.get("events", [])
+    events = safe_snapshot_events(data.get("events", []))
     by_id, by_source, by_url = {}, {}, {}
     for e in events:
         by_id[e["id"]] = e
@@ -356,12 +356,12 @@ def fetch_account_preview(url, info, env):
     return (page.get("title") or ""), ([body] if body else [])
 
 
-def review_source_with_llm(env, url, info, name, posts, note):
+def review_source_with_llm(env, url, info, name, posts):
     listing = "\n".join(f"- {p}" for p in posts[:8]) or "（抓不到貼文）"
     user = (
         f"回報的帳號：{url}\n平台：{info['platform']}\n帳號代號：@{info['handle']}\n"
         f"顯示名稱：{name or '（抓不到）'}\n"
-        f"{('回報者備註：' + note) if note else ''}\n\n最近的貼文：\n{listing[:6000]}"
+        f"\n最近的貼文：\n{listing[:6000]}"
     )
     return _review(env, SOURCE_PROMPT, user, SOURCE_SCHEMA, "source_review")
 
@@ -391,7 +391,7 @@ def review_account(sub, url, info, ctx, finish, dry_run):
         return finish("rejected", "找不到這個帳號，可能已改名、刪除或設為不公開。")
     if not name and not posts:
         return finish("rejected", "抓不到這個帳號的公開內容，沒辦法判斷。")
-    verdict = review_source_with_llm(env, url, info, name, posts, sub.get("note"))
+    verdict = review_source_with_llm(env, url, info, name, posts)
     verdict_json = json.dumps(verdict, ensure_ascii=False)
     reason = (verdict.get("reason") or "").strip() or "系統判讀完成。"
     conf = float(verdict.get("confidence") or 0)
@@ -437,8 +437,6 @@ def write_inbox_item(sub, url, info, content, verdict):
     text = content.get("text") or ""
     if content.get("title") and content["title"] not in text[:200]:
         text = f"{content['title']}\n\n{text}"
-    if sub.get("note"):
-        text += f"\n\n（回報者備註：{sub['note']}）"
     item = {
         "source_id": SOURCE_ID,
         "source_name": verdict.get("organizer") or content.get("handle") or content.get("title") or "使用者回報",
@@ -452,7 +450,7 @@ def write_inbox_item(sub, url, info, content, verdict):
         "published_at": posted,
         "publication_time_basis": "source" if posted else "first_seen",
         "first_seen": fetched,
-        "text": text[:8000],
+        "text": text[:8000] or "（純圖片貼文，內容見海報）",
         "fetched_at": fetched,
         "images": [u for u in (content.get("images") or []) if u.startswith("http")][:4],
     }
@@ -597,7 +595,12 @@ def process_one(store, sub, ctx, dry_run=False):
 
 def settle_accepted(store, index):
     """抽取後：0 場→未辨識；建站後：對回 events.json → 已上線。"""
+    legacy = legacy_report_urls()
+    cache = read_json(EXTRACT_CACHE, {}) if legacy else {}
     for sub in store.list_by_status(["accepted"], limit=200):
+        if sub["id"] in legacy and (cache.get(sub["id"]) or {}).get("submission_note_excluded") is not True:
+            store.update(sub["id"], "manual", "舊投稿需要站長確認後才可公開。")
+            continue
         events = extracted_events_for(sub["id"])
         if events is None:
             rec = read_json(EXTRACT_CACHE, {}).get(sub["id"]) or {}

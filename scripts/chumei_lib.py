@@ -87,7 +87,7 @@ def append_inbox(raw_source, items):
         for it in items:
             missing = [k for k in REQUIRED_FIELDS if not it.get(k)]
             if missing:
-                raise ValueError(f"inbox item missing {missing}: {str(it)[:200]}")
+                raise ValueError(f"inbox item missing {missing}")
             it.setdefault("images", [])
             it.setdefault("image_url", it["images"][0] if it.get("images") else None)
             f.write(json.dumps(it, ensure_ascii=False) + "\n")
@@ -124,6 +124,35 @@ def save_avatar(key, url, max_age_days=7):
         return (AVATAR_DIR / f"{key}.jpg").exists()
 
 
+_NOTE_SUFFIX = "\n\n（回報者備註："
+
+
+def legacy_report_urls():
+    """These posts could have included private input in a previous extraction."""
+    path = INBOX_DIR / "user_submission.jsonl"
+    if not path.exists():
+        return {}
+    with path.open(encoding="utf-8") as stream:
+        return {row["post_id"]: row.get("url") for row in map(json.loads, filter(str.strip, stream))
+                if row.get("source_id") == "user_submission" and _NOTE_SUFFIX in (row.get("text") or "")}
+
+
+def safe_snapshot_events(events):
+    legacy = legacy_report_urls()
+    return [event for event in events if
+            (event.get("source") or {}).get("source_id") != "user_submission"
+            or event["source"].get("post_id") not in legacy
+            or (event.get("extraction") or {}).get("submission_note_excluded") is True]
+
+
+def inbox_record(line):
+    """Read legacy reports without the private suffix, even if clipped mid-note."""
+    item = json.loads(line)
+    if item.get("source_id") == "user_submission":
+        item["text"] = (item.get("text") or "").partition(_NOTE_SUFFIX)[0]
+    return item
+
+
 def iter_inbox():
     """迭代所有 inbox 項目。"""
     if not INBOX_DIR.exists():
@@ -133,4 +162,4 @@ def iter_inbox():
             for line in f:
                 line = line.strip()
                 if line:
-                    yield json.loads(line)
+                    yield inbox_record(line)

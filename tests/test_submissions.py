@@ -252,11 +252,121 @@ class ProcessTests(unittest.TestCase):
     def tearDown(self):
         self.tempdir.cleanup()
 
-    def _run(self, url, **patches):
-        sub = self.store.create("u1", submissions.normalize_url(url))
+    def _run(self, url, note="", **patches):
+        sub = self.store.create("u1", submissions.normalize_url(url), note)
         with mock.patch.multiple(process_submissions, **(patches or {"UA": process_submissions.UA})):
             process_submissions.process_one(self.store, sub, self.ctx)
         return self.store.get(sub["id"])
+
+    def test_private_notes_are_not_forwarded_to_review_or_extraction(self):
+        private = "fixture-private"
+        sub = self.store.create("u1", "https://www.instagram.com/fixture/", private)
+        with mock.patch.object(process_submissions, "fetch_account_preview", return_value=("Club", ["公開貼文"])), \
+             mock.patch.object(process_submissions, "_review", return_value={"confidence": 1, "relevant": False}) as review:
+            process_submissions.process_one(self.store, sub, self.ctx)
+        review.assert_called_once()
+        self.assertNotIn(private, str(review.call_args))
+        self.assertEqual(self.store.get(sub["id"])["note"], private)
+
+    def test_old_inbox_removes_only_the_report_note_on_read(self):
+        import chumei_lib
+        import publish_telegram
+        item = {"source_id": "user_submission", "post_id": "one",
+                "text": "公開說明\n\n（回報者備註：fixture-private\n第二行"}
+        folder = Path(self.tempdir.name)
+        path = folder / "fixture.jsonl"
+        raw = json.dumps(item) + "\n" + json.dumps({**item, "source_id": "other"}) + "\n"
+        path.write_text(raw)
+        with mock.patch.object(chumei_lib, "INBOX_DIR", folder):
+            rows = list(chumei_lib.iter_inbox())
+        texts = publish_telegram.load_original_texts(folder)
+        self.assertEqual(rows[0]["text"], "公開說明")
+        self.assertEqual(texts[("user_submission", "one")], "公開說明")
+        self.assertEqual(rows[1]["text"], item["text"])
+        self.assertEqual(path.read_text(), raw)
+
+    def test_legacy_extractions_with_private_inputs_are_held_without_mutating_cache(self):
+        import chumei_lib
+        import build_site
+        import publish_telegram
+        folder = Path(self.tempdir.name)
+        cache = folder / "extraction"
+        cache.mkdir()
+        source = {"source_id": "user_submission", "post_id": "one", "url": "https://example.org/post"}
+        event = {"id": "evt_0123456789ab", "source": source, "title": "private-copy"}
+        rec = {"events": [event], "ts": "2099-01-01T00:00:00+08:00",
+               "recurrings": [{"weekday": 2, "time": "09:00", "title": "private-copy"}]}
+        inbox = folder / "user_submission.jsonl"
+        inbox.write_text(json.dumps({**source, "text": "公告\n\n（回報者備註：private-copy）"}))
+        path = cache / "user_submission.json"
+        original = json.dumps({"one": rec})
+        path.write_text(original)
+        snapshot = folder / "events.json"
+        snapshot.write_text(json.dumps({"events": [event]}))
+        with mock.patch.object(chumei_lib, "INBOX_DIR", folder), \
+             mock.patch.object(build_site, "ROOT", folder), mock.patch.object(build_site, "EXTRACT_DIR", cache), \
+             mock.patch.object(process_submissions, "EVENTS_JSON", snapshot):
+            self.assertEqual(build_site.load_events(), [])
+            self.assertEqual(build_site.load_recurrings(), {})
+            self.assertEqual(process_submissions.load_events_index()["events"], [])
+            self.assertEqual(publish_telegram.load_events(snapshot), [])
+            self.assertEqual(path.read_text(), original)
+            rec.update(submission_note_excluded=True)
+            rec["events"][0]["title"] = "公開標題"
+            path.write_text(json.dumps({"one": rec}))
+            self.assertEqual(build_site.load_events()[0]["title"], "公開標題")
+
+    def test_dropped_retry_neutralizes_only_carried_over_pages(self):
+        import build_site
+        import chumei_lib
+        root = Path(self.tempdir.name)
+        site = root / "stage"
+        prior = root / "published/current/api"
+        prior.mkdir(parents=True)
+        dropped, kept = "evt_0123456789ab", "evt_0123456789ac"
+        source = {"source_id": "user_submission", "post_id": "old"}
+        (prior / "events.json").write_text(json.dumps({"events": [
+            {"id": eid, "source": source} for eid in (dropped, kept)]}))
+        for eid in (dropped, kept):
+            directory = site / "event" / eid
+            directory.mkdir(parents=True)
+            for name in ("index.html", "event.ics"):
+                (directory / name).write_text("stale" if eid == dropped else "clean")
+        with mock.patch.object(build_site, "SITE", site), mock.patch.object(build_site, "ROOT", root), \
+             mock.patch.object(chumei_lib, "INBOX_DIR", root):
+            (root / "user_submission.jsonl").write_text(json.dumps({
+                **source, "url": "https://example.org/a", "text": "公告\n\n（回報者備註：stale）"}))
+            build_site.mask_legacy_reports(set(), {kept})
+        for name in ("index.html", "event.ics"):
+            self.assertNotIn("stale", (site / "event" / dropped / name).read_text())
+            self.assertEqual((site / "event" / kept / name).read_text(), "clean")
+
+    def test_deduped_report_page_can_outlive_both_bundles_and_the_cache(self):
+        import build_site
+        import chumei_lib
+        site = Path(self.tempdir.name)
+        url = "https://example.org/post?a=1&copy=2"
+        (site / "user_submission.jsonl").write_text(json.dumps({
+            "source_id": "user_submission", "post_id": "old", "url": url,
+            "text": "公告\n\n（回報者備註：stale）"}))
+        dropped, other = "evt_0123456789ab", "evt_0123456789ac"
+        for eid, link in ((dropped, url), (other, url + "0")):
+            directory = site / "event" / eid
+            directory.mkdir(parents=True)
+            data = json.dumps({"name": "stale", "sameAs": [link]})
+            (directory / "index.html").write_text(f'<script type="application/ld+json">{data}</script>')
+            (directory / "event.ics").write_text("stale")
+        alias = "evt_001122334455"
+        build_site.write_merged_event_pages(
+            [{"id": dropped, "merged_event_ids": [alias], "title": "stale"}], site, build_site.BASE_URL)
+        with mock.patch.object(build_site, "SITE", site), mock.patch.object(build_site, "ROOT", site), \
+             mock.patch.object(chumei_lib, "INBOX_DIR", site):
+            urls = build_site.mask_legacy_reports(set(), set())
+            build_site.refresh_legacy_event_seo(set(), urls)
+        for name in ("index.html", "event.ics"):
+            self.assertNotIn("stale", (site / "event" / dropped / name).read_text())
+            self.assertIn("stale", (site / "event" / other / name).read_text())
+            self.assertNotIn("stale", (site / "event" / alias / name).read_text())
 
     def test_tracked_facebook_urls_are_indexed_by_page_handle(self):
         rows = {
@@ -401,7 +511,7 @@ class ProcessTests(unittest.TestCase):
                    "confidence": 0.9, "organizer": "清大天文社", "school": "nthu", "org_type": "club", "posted_at": None}
         written = []
         got = self._run(
-            "https://infonews.nycu.edu.tw/p/123/",
+            "https://infonews.nycu.edu.tw/p/123/", note="fixture-private",
             fetch_content=lambda url, info: content,
             triage_with_llm=lambda *a, **k: verdict,
             append_inbox=lambda src, items: written.extend(items),
@@ -410,6 +520,7 @@ class ProcessTests(unittest.TestCase):
         self.assertTrue(self.ctx["needs_extract"])
         self.assertEqual(written[0]["source_id"], "user_submission")
         self.assertEqual(written[0]["post_id"], got["id"])
+        self.assertNotIn("fixture-private", written[0]["text"])
         self.assertEqual(written[0]["school"], "nthu")
         self.assertIn("accepted_at", json.loads(got["verdict"]))
 
