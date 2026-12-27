@@ -120,6 +120,17 @@ class PublicContactsTests(unittest.TestCase):
         for suffix in ('https://example.org/register', '2026-09-12 09:00', '2026-09-12截止', '2026/09/12'):
             self.assertEqual(public_text('@alice．' + suffix), NOTICE + '．' + suffix)
 
+    def test_phone_shaped_line_ids_keep_nearby_public_text_only(self):
+        from public_contacts import public_text, NOTICE
+        for value in ('0912345678-demo', '0912-345-678.test_2', '０９１２３４５６７８－Ａ１', '0912 345 678．ａｂｃ'):
+            with self.subTest(value=value):
+                self.assertEqual(public_text('ＬＩＮＥ：' + value + '，講座'), NOTICE + '，講座')
+        for suffix in ('.https://example.org/register', '．line.me/R/ti/p/@club', '．2026/09/12', '-2026-09-12', '．'):
+            self.assertEqual(public_text('LINE ID: 0912345678' + suffix), NOTICE + suffix)
+        self.assertEqual(public_text('LINE: 0912345678-demo．2026-09-12'), NOTICE + '．2026-09-12')
+        self.assertEqual(public_text('LINE: 0912345678.LINE ID: bob'), NOTICE + '.' + NOTICE)
+        self.assertEqual(public_text('0912345678-demo'), NOTICE + '-demo')
+
     def test_personal_line_links_and_fullwidth_phone(self):
         from public_contacts import minimize_contacts
         link = 'https://line.me/ti/p/~fixture_meet'

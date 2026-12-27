@@ -19,7 +19,8 @@ _CONTACT = re.compile(
     fr"|{_EMAIL}"
     fr"|(?:https?://)?line\.me/(?:R/)?ti/p/(?:~|%7e)[{_ID}]+"
     fr"|(?<![{_ALPHA}0-9]){_LINE_LABEL}"
-    fr"[ \t]*(?!https?://|line\.me/)(?:{_EMAIL}|{_MOBILE}(?![{_ALPHA}0-9_＿])|[@＠]?[{_ID}]+)"
+    fr"[ \t]*(?!https?://|line\.me/)(?:{_EMAIL}|{_MOBILE}(?![{_ALPHA}0-9_＿])"
+    fr"(?P<mobile_tail>[.．-][{_ALPHA}][{_ID}]*(?<![.．-]))?|[@＠]?[{_ID}]+)"
     fr"|(?<![/a-z0-9._-])[@＠][{_ALPHA}0-9_＿][{_ID}]*",
     re.I)
 
@@ -73,15 +74,16 @@ def public_text(text):
                 value = {"@nthu": "清大", "@nycu": "陽明交大"}.get(token, NOTICE)
         parts.extend((text[start:match.start()], value))
         start = match.end()
-        # A fullwidth dot can be part of an address or separate two
-        # contacts. Re-scan only when the next contact extends past this one.
+        # A phone-shaped LINE ID can also run into the next contact, date
+        # or URL across an ASCII dot or hyphen.
         if match["roster"]:
             continue
-        for dot in re.finditer("．", match.group()):
-            after = match.start() + dot.end()
+        separators = "[.．-]" if match["mobile_tail"] else "．"
+        for separator in re.finditer(separators, match.group()):
+            after = match.start() + separator.end()
             following = _CONTACT.match(folded, after)
-            if (following and following.end() > start) or re.match(r"https?://|\d{4}[-/]\d{1,2}[-/]\d{1,2}(?!\d)", folded[after:], re.I):
-                parts.append("．")
+            if (following and following.end() > start) or re.match(r"https?://|line\.me/|\d{4}[-/]\d{1,2}[-/]\d{1,2}(?!\d)", folded[after:], re.I):
+                parts.append(text[after - 1])
                 start = after
                 break
     return "".join(parts) + text[start:]
