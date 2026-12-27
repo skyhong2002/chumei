@@ -1,6 +1,6 @@
 """頭貼回填：RSSHub/graph 沒帶到的單位，用其他管道補。
 
-- IG：instaloader session（同 fetch_stories）打 topsearch，拿 profile_pic_url。
+- IG：由公開貼文排程更新，不在這裡另行抓取。
 - FB：slug 尾端有數字粉專 ID 的（如 -ym-tennis-100316179065253），改用數字 ID 打 graph。
 - website：抓首頁 og:image 或 apple-touch-icon / favicon。
 """
@@ -25,24 +25,6 @@ def missing_sids():
             continue
         out.extend(e.get("sids", []))
     return [s for s in out if not (AVATAR_DIR / f"{s}.jpg").exists()]
-
-
-def backfill_ig(usernames):
-    if not usernames:
-        return
-    from fetch_stories import load_session
-    L = load_session()
-    for u in usernames:
-        try:
-            d = L.context.get_json("web/search/topsearch/", params={"query": u})
-            hit = next((x["user"] for x in d.get("users", [])
-                        if x["user"]["username"].lower() == u.lower()), None)
-            pic = hit and (hit.get("profile_pic_url"))
-            ok = pic and save_avatar(f"ig_{u}", pic, max_age_days=0)
-            print(f"  ig {u}: {'ok' if ok else 'no pic'}")
-        except Exception as e:
-            print(f"  ig {u}: FAIL {str(e)[:80]}", file=sys.stderr)
-        time.sleep(3)
 
 
 def backfill_fb(slugs):
@@ -76,13 +58,11 @@ def backfill_web(hosts):
 
 def main():
     sids = missing_sids()
-    igs = [s[3:] for s in sids if s.startswith("ig_")]
     fbs = [s[3:] for s in sids if s.startswith("fb_")]
     webs = [s[4:] for s in sids if s.startswith("web_")]
-    print(f"missing: ig={len(igs)} fb={len(fbs)} web={len(webs)}")
+    print(f"missing: fb={len(fbs)} web={len(webs)}")
     backfill_fb(fbs)
     backfill_web(webs)
-    backfill_ig(igs)
     return 0
 
 

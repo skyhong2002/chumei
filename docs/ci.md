@@ -1,6 +1,6 @@
 # 可重現的本機與 CI 檢查
 
-支援 Python 3.14、Node.js 24 LTS。`requirements.in` 列直接依賴，`requirements.txt` 固定直接及間接依賴與 SHA-256；安裝必須啟用 hash 驗證。這份 lock 也包含現有 Instagram、瀏覽器 cookie 與字型工具的執行依賴。
+支援 Python 3.14、Node.js 24 LTS。`requirements.in` 列直接依賴，`requirements.txt` 固定直接及間接依賴與 SHA-256；安裝必須啟用 hash 驗證。
 
 ```sh
 python3.14 -m venv .venv
