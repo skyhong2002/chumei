@@ -145,6 +145,20 @@ def check_column_windows(page):
     page.reload(wait_until='networkidle')
 
 
+def check_submission_wrapping(page, origin):
+    # The account service renders these fields outside the static CI site.
+    token = 'x' * 160
+    page.set_content(f"""
+        <link rel="stylesheet" href="{origin}/assets/site.css">
+        <div class="submit-item">
+          <p class="submit-reason">{token} <a class="submit-result" href="/events/">查看→</a></p>
+          <p class="submit-note">備註：{token}</p>
+        </div>
+    """)
+    for field in ('.submit-reason', '.submit-note'):
+        assert page.locator(field).evaluate('el => el.scrollWidth <= el.clientWidth'), field
+
+
 def main():
     site = Path(sys.argv[1]).resolve()
     server = ThreadingHTTPServer(('127.0.0.1', 0), partial(Handler, directory=str(site)))
@@ -196,6 +210,7 @@ def main():
                 page.locator('#search').fill('CI 同名說明會')
                 page.wait_for_function("document.querySelectorAll('a[href=\"/event/evt_000000000000/\"]').length > 0")
                 assert page.locator('a[href="/event/evt_000000000001/"]').count() > 0
+                check_submission_wrapping(page, origin)
                 assert not errors, errors
                 context.close()
             browser.close()

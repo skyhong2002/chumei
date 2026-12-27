@@ -440,6 +440,7 @@ main { max-width: var(--layout-content, 1200px); margin: 0 auto; padding: 8px 20
   overflow-wrap: anywhere; text-decoration: none;
 }
 .submit-url:hover { text-decoration: underline; }
+.submit-reason, .submit-note { overflow-wrap: anywhere; }
 .submit-reason { margin: 4px 0 0; font-size: 0.86rem; color: var(--color-text-secondary); }
 .submit-result { margin-left: 6px; font-weight: 700; color: var(--chumei-bamboo-text); }
 @media (max-width: 699px) {
