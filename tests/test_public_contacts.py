@@ -80,6 +80,46 @@ class PublicContactsTests(unittest.TestCase):
         self.assertIn('陳老師', output['description'])
         self.assertIsNone(output['registration_url'])
 
+    def test_fullwidth_contacts_are_removed_before_clipping_and_url_output(self):
+        from public_contacts import minimize_contacts, NOTICE
+        prefix = 'Ａ講座' + '文' * 111
+        text = prefix + 'ｕｓｅｒ＠example．org，ＬＩＮＥ　ＩＤ：ｄｅｍｏ，＠student'
+        record = minimize_contacts(dict(source={'source_id': 'nycu_life_api'}, description=text,
+                                        summary=text[:120], registration_url='https://example.org/?id=user%EF%BC%A0example.org'))
+        self.assertEqual(record['description'], prefix + '，'.join([NOTICE] * 3))
+        self.assertEqual(record['summary'], record['description'][:120])
+        self.assertIsNone(record['registration_url'])
+
+    def test_fullwidth_handle_boundaries(self):
+        from public_contacts import minimize_contacts, public_text
+        from urllib.parse import quote
+        self.assertNotIn('ｂｏｂ', public_text('https://line.me/ti/p/~demoｂｏｂ'))
+        for label in ('@alice／@bob', '＠ａｌｉｃｅ／＠ｂｏｂ', '@alice．@bob', '聯絡ＩＧ@alice', 'ＩＧ／＠ｂｏｂ'):
+            self.assertNotRegex(public_text(label), '[@＠]')
+            url = 'https://example.org/?contact=' + quote(label)
+            self.assertIsNone(minimize_contacts(dict(registration_url=url))['registration_url'])
+
+    def test_fullwidth_line_label_boundaries(self):
+        from public_contacts import public_text, NOTICE
+        for first in ('@alice', 'alice@example.org', 'LINE ID: alice', 'https://line.me/ti/p/~alice'):
+            self.assertEqual(public_text(first + '．LINE ID：bob'), NOTICE + '．' + NOTICE)
+        for title in ('ＯＮＬＩＮＥ：Zoom', 'Ｌｉｎｅ ideas workshop'):
+            self.assertEqual(public_text(title), title)
+
+    def test_fullwidth_separator_before_another_contact(self):
+        from public_contacts import public_text, NOTICE
+        for second in ('bob＠example．org', 'line.me/ti/p/~bob', 'TEL：(02) 2345-6789'):
+            self.assertEqual(public_text('＠alice．' + second), NOTICE + '．' + NOTICE)
+        self.assertEqual(public_text('參加者名單：甲．LINE ID：bob、乙'), NOTICE)
+        self.assertEqual(public_text('alice．bob＠example．org'), NOTICE)
+
+    def test_fullwidth_line_label_does_not_clip_contact_values(self):
+        from public_contacts import public_text, NOTICE
+        for value in ('0912 345 678', 'sample+club＠example．org', '0912345678abc', '0912345678@example.org'):
+            self.assertEqual(public_text('ＬＩＮＥ：' + value), NOTICE)
+        for suffix in ('https://example.org/register', '2026-09-12 09:00', '2026-09-12截止', '2026/09/12'):
+            self.assertEqual(public_text('@alice．' + suffix), NOTICE + '．' + suffix)
+
     def test_personal_line_links_and_fullwidth_phone(self):
         from public_contacts import minimize_contacts
         link = 'https://line.me/ti/p/~fixture_meet'

@@ -5,18 +5,27 @@ from urllib.parse import unquote
 
 NOTICE = "詳見主辦單位頁面"
 # Do not rewrite machine identifiers, dates or organizer profile URLs as prose.
+# Keep the original left boundaries. Folding ＩＧ or ／ into ASCII would
+# mistake a following @handle for part of a word or a profile URL.
+_ALPHA = "a-zａ-ｚ"
+_ID = _ALPHA + "0-9._．＿-"
+_LINE_LABEL = r"[lｌ][iｉ][nｎ][eｅ](?:[ \t]*[iｉ][dｄ][ \t]*[:：=＝]?|[ \t]*[:：=＝])"
+_MOBILE = r"(?<!\d)(?:09|\+886[ -]?(?:\(0\))?9)\d{2}[ .-]?\d{3}[ .-]?\d{3}(?!\d)"
+_EMAIL = fr"[{_ALPHA}0-9._%+．＿％-]+[@＠][{_ALPHA}0-9.．-]+[.．][{_ALPHA}]{{2,}}"
 _CONTACT = re.compile(
-    r"(?:參加者|參加人員|參與者|出席者|報名者|學員|學生)名單\s*[:：][^。；;\n]+"
-    r"|(?<!\d)(?:09|\+886[ -]?(?:\(0\))?9)\d{2}[ .-]?\d{3}[ .-]?\d{3}(?!\d)"
+    r"(?P<roster>(?:參加者|參加人員|參與者|出席者|報名者|學員|學生)名單\s*[:：][^。；;\n]+)"
+    fr"|{_MOBILE}"
     r"|(?:電話|聯絡人?|手機|tel)\s*[:：]?\s*\(?0\d{1,2}\)?[ -]?\d{3,4}[ -]?\d{4}(?!\d)"
-    r"|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}"
-    r"|(?:https?://)?line\.me/(?:R/)?ti/p/(?:~|%7e)[a-z0-9._-]+"
-    r"|(?<![a-z0-9])line(?:[ \t]*id[ \t]*[:：=]?|[ \t]*[:：=])[ \t]*(?!https?://|line\.me/)@?[a-z0-9._-]+"
-    r"|(?<![/a-z0-9._-])@[a-z0-9_][a-z0-9_.-]*",
+    fr"|{_EMAIL}"
+    fr"|(?:https?://)?line\.me/(?:R/)?ti/p/(?:~|%7e)[{_ID}]+"
+    fr"|(?<![{_ALPHA}0-9]){_LINE_LABEL}"
+    fr"[ \t]*(?!https?://|line\.me/)(?:{_EMAIL}|{_MOBILE}(?![{_ALPHA}0-9_＿])|[@＠]?[{_ID}]+)"
+    fr"|(?<![/a-z0-9._-])[@＠][{_ALPHA}0-9_＿][{_ID}]*",
     re.I)
 
 
 _FOLD = str.maketrans("０１２３４５６７８９－–—‑＋　", "0123456789----+ ")
+_WIDTH = str.maketrans({c: c - 0xFEE0 for c in range(ord("Ａ"), ord("ｚ") + 1)})
 
 
 @cache
@@ -50,9 +59,9 @@ def public_text(text):
     # Match on a one-to-one translation; preserve typography outside each span.
     parts, start = [], 0
     folded = text.translate(_FOLD)
-    if re.fullmatch(r"[Ll]ine[ \t]+[Ii]deas?[ \t]+(?:[Ww]orkshop|[Ss]eminar|[Cc]onference)", folded.strip()):
+    if re.fullmatch(r"[Ll]ine[ \t]+[Ii]deas?[ \t]+(?:[Ww]orkshop|[Ss]eminar|[Cc]onference)", folded.strip().translate(_WIDTH)):
         return text  # Standalone English title, never an ID inside contact instructions.
-    for match in _CONTACT.finditer(folded):
+    while match := _CONTACT.search(folded, start):
         value = NOTICE
         token = match.group().lower()
         if token.startswith("@"):
@@ -64,6 +73,17 @@ def public_text(text):
                 value = {"@nthu": "清大", "@nycu": "陽明交大"}.get(token, NOTICE)
         parts.extend((text[start:match.start()], value))
         start = match.end()
+        # A fullwidth dot can be part of an address or separate two
+        # contacts. Re-scan only when the next contact extends past this one.
+        if match["roster"]:
+            continue
+        for dot in re.finditer("．", match.group()):
+            after = match.start() + dot.end()
+            following = _CONTACT.match(folded, after)
+            if (following and following.end() > start) or re.match(r"https?://|\d{4}[-/]\d{1,2}[-/]\d{1,2}(?!\d)", folded[after:], re.I):
+                parts.append("．")
+                start = after
+                break
     return "".join(parts) + text[start:]
 
 
