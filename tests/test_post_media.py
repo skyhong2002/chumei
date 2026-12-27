@@ -14,6 +14,28 @@ import post_media
 
 
 class PostMediaTests(unittest.TestCase):
+    def test_links_mode_uses_illustrations_and_skips_downloads(self):
+        import chumei_lib
+        import render_source_covers
+        event = dict(id="fixture", start_at="2099-01-01", poster_image="https://example.org/a.jpg",
+                     source={"url": "https://infonews.nycu.edu.tw/post"})
+        with tempfile.TemporaryDirectory() as tmp, patch.dict("os.environ", CHUMEI_MEDIA_MODE="links",
+                CHUMEI_BUILD_OFFLINE="0"), patch.object(post_media, "get", side_effect=AssertionError("download")) as get, \
+             patch.object(build_site, "POSTER_DIR", Path(tmp)), patch("requests.get") as avatar, \
+             patch.object(chumei_lib, "AVATAR_DIR", Path(tmp)), \
+             patch.object(render_source_covers, "cached_source_cover", return_value="/old.webp"):
+            (Path(tmp) / "fixture.jpg").write_bytes(b"old")
+            post_media.save_post_media("club", {"post_id": "one", "images": [event["poster_image"]]},
+                                       directory=Path(tmp))
+            chumei_lib.save_avatar("club", "https://example.org/avatar")
+            build_site.cache_posters([event])
+            render_source_covers.attach_source_screenshots([event])
+            get.assert_not_called()
+            avatar.assert_not_called()
+            self.assertFalse(chumei_lib.stories_enabled())
+            self.assertIsNone(event["poster_image"])
+            self.assertEqual(event["cover_image"], "/assets/fallback/event-cover.webp")
+
     def test_saved_attachments_render_in_org_html_api_and_feed(self):
         jpg = io.BytesIO()
         Image.new("RGB", (480, 640)).save(jpg, "JPEG")
