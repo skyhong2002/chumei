@@ -19,7 +19,7 @@ from urllib.parse import quote_plus
 
 import requests
 
-from chumei_lib import INBOX_DIR, ROOT, TZ_TAIPEI, load_env, now_iso
+from chumei_lib import safe_snapshot_events, INBOX_DIR, ROOT, TZ_TAIPEI, inbox_record, load_env, now_iso
 
 EVENTS_PATH = published_site_dir() / "data" / "events.json"
 STATE_PATH = ROOT / "state" / "telegram.json"
@@ -64,7 +64,7 @@ def rejected_photo_content(error):
 
 
 def load_events(path=EVENTS_PATH):
-    return json.loads(path.read_text())["events"]
+    return safe_snapshot_events(json.loads(path.read_text())["events"])
 
 
 def load_source_records(inbox_dir=INBOX_DIR):
@@ -78,7 +78,7 @@ def load_source_records(inbox_dir=INBOX_DIR):
                 line = line.strip()
                 if not line:
                     continue
-                item = json.loads(line)
+                item = inbox_record(line)
                 key = (str(item.get("source_id") or ""), str(item.get("post_id") or ""))
                 if not all(key):
                     continue

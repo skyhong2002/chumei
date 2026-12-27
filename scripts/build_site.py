@@ -56,7 +56,18 @@ CAMPUS_GEO = {
 }
 
 
-def load_events(now=None):
+def public_extractions(path, held=None):
+    from chumei_lib import legacy_report_urls
+    legacy = legacy_report_urls() if path.stem == "user_submission" else set()
+    for pid, rec in json.loads(path.read_text()).items():
+        if pid in legacy and rec.get("submission_note_excluded") is not True:
+            if held is not None:
+                held.update(e["id"] for e in rec.get("events", []))
+            continue
+        yield pid, rec
+
+
+def load_events(now=None, *, held=None):
     now = now if now is not None else now_iso()
     events = []
     nl = ROOT / "state" / "nycu_life_activities.json"
@@ -73,7 +84,7 @@ def load_events(now=None):
             ), now)
         events += nl_events
     for path in sorted(EXTRACT_DIR.glob("*.json")):
-        for pid, rec in json.loads(path.read_text()).items():
+        for pid, rec in public_extractions(path, held):
             for ev in rec.get("events", []):
                 ev["first_seen"] = first_valid_evidence_time((
                     ev.get("first_seen"), ev.get("first_seen_at"),
@@ -101,7 +112,7 @@ def load_recurrings():
     cutoff = (datetime.now(TZ_TAIPEI) - timedelta(days=180)).isoformat()
     best = {}  # (sid, weekday, time) → recurring（取最新一次宣告）
     for path in sorted(EXTRACT_DIR.glob("*.json")):
-        for pid, rec in json.loads(path.read_text()).items():
+        for pid, rec in public_extractions(path):
             for r in rec.get("recurrings", []):
                 minimize_contacts(r)
                 ts = rec.get("ts") or ""
@@ -1513,7 +1524,7 @@ def detail_page(e, org=None, org_sections=(), alt_posts=(), related=(), with_tim
     )
 
 
-def refresh_legacy_event_seo(current_ids):
+def refresh_legacy_event_seo(current_ids, held_urls=(), held_ids=()):
     """保留舊活動網址，同時讓未再由目前資料重建的頁面符合最新 SEO 契約。"""
     event_root = SITE / "event"
     if not event_root.exists():
@@ -1528,6 +1539,8 @@ def refresh_legacy_event_seo(current_ids):
             return pattern.sub(rendered, source, count=1)
         return source.replace("</head>", rendered + "\n</head>", 1)
 
+    masked = set(held_ids) - current_ids
+    redirects = {}
     changed = 0
     for path in sorted(event_root.glob("*/index.html")):
         event_id = path.parent.name
@@ -1536,10 +1549,22 @@ def refresh_legacy_event_seo(current_ids):
         source = path.read_text()
         match = re.search(r'<script type="application/ld\+json">(.*?)</script>', source, re.S)
         if not match:
+            target = re.search(r'<meta http-equiv="refresh" content="0;url=/event/(evt_[0-9a-f]{12})/">', source)
+            if target:
+                redirects.setdefault(target[1], []).append(path.parent)
             continue
         try:
-            structured = json.loads(html.unescape(match.group(1)))
-        except (json.JSONDecodeError, TypeError):
+            structured = json.loads(match.group(1))
+        except json.JSONDecodeError:
+            try:
+                structured = json.loads(html.unescape(match.group(1)))
+            except json.JSONDecodeError:
+                continue
+
+        # Deduplication may already have dropped this ID from all snapshots.
+        if held_urls and any(url in held_urls for url in structured.get("sameAs") or []):
+            mask_report_page(path.parent)
+            masked.add(event_id)
             continue
 
         title = str(structured.get("name") or "歷史活動").strip()
@@ -1604,6 +1629,11 @@ def refresh_legacy_event_seo(current_ids):
         source = replace_meta(source, "name", "twitter:image", image_url)
         path.write_text(source)
         changed += 1
+    # Old merge redirects also contain the target's title and social metadata.
+    while masked:
+        for directory in redirects.pop(masked.pop(), []):
+            mask_report_page(directory)
+            masked.add(directory.name)
     print(f"legacy event SEO: {changed} pages refreshed")
     return changed
 
@@ -3265,11 +3295,47 @@ def write_browser_event_bundles(bundle):
         (SITE / "data" / name).write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
 
 
+def mask_report_page(directory):
+    eid = directory.name
+    title = f"活動暫停顯示（{eid}）"
+    (directory / "index.html").write_text(page_shell(
+        title, title, f'<h1>{title}</h1><a href="/events/">瀏覽其他活動</a>',
+        canonical=f"{BASE_URL}/event/{eid}/", robots="noindex"))
+    write_ics(directory / "event.ics", [], title)
+
+
+def mask_legacy_reports(held, current_ids):
+    """A clean retry can drop old event IDs before this release is built."""
+    from chumei_lib import legacy_report_urls
+    legacy = legacy_report_urls()
+    if legacy:
+        # The source overlay may have replaced the previous release's bundle.
+        for tree in (SITE, ROOT / "published/current"):
+            for rel in ("data/events.json", "api/events.json"):
+                path = tree / rel
+                if not path.is_file():
+                    continue
+                for event in json.loads(path.read_text()).get("events", []):
+                    src = event.get("source") or {}
+                    if (src.get("source_id") == "user_submission" and src.get("post_id") in legacy
+                            and (event.get("extraction") or {}).get("submission_note_excluded") is not True):
+                        held.add(event["id"])
+                        held.update(event.get("merged_event_ids", []))
+    for eid in held - current_ids:
+        if not re.fullmatch(r"evt_[0-9a-f]{12}", eid):
+            raise ValueError("unexpected held event identifier")
+        directory = SITE / "event" / eid
+        if directory.is_dir():
+            mask_report_page(directory)
+    return {url for url in legacy.values() if url}
+
+
 def main():
     if not stories_enabled() and (SITE.resolve() == (ROOT / "site").resolve() or
                                   (SITE / "assets/stories").exists() or (SITE / "data/stories.json").exists()):
         raise RuntimeError("Stories disabled; use publish_site.py to build an isolated release")
-    events = apply_overrides(load_events())
+    held = set()
+    events = apply_overrides(load_events(held=held))
     # Attach before dedupe so absorbed posts retain their own discovery evidence.
     attach_source_post_times(events)
     events = dedupe(events)
@@ -3317,6 +3383,8 @@ def main():
     for d in ("data", "api", "feeds", "event"):
         (SITE / d).mkdir(parents=True, exist_ok=True)
 
+    current_ids = {e["id"] for e in events}
+    held_urls = mask_legacy_reports(held, current_ids)
     bundle = {"generated_at": now_iso(), "events": events,
               "labels": {"school": SCHOOL_LABEL, "campus": CAMPUS_LABEL, "org": ORG_LABEL}}
     write_quality_report(SITE, build_quality_report(quality_candidates, bundle["generated_at"], build_now), page_shell)
@@ -3398,7 +3466,7 @@ def main():
             e, org=org, org_sections=org_sections, alt_posts=alt_posts, related=related,
             with_time=same_day_twins[(e["title"], (e.get("start_at") or "")[:10])] > 1))
 
-    refresh_legacy_event_seo({e["id"] for e in events})
+    refresh_legacy_event_seo(current_ids, held_urls, held)
     write_merged_event_pages(events, SITE, BASE_URL)
     org_ids = source_page(events, entries)
     prerender_feed(build_posts_data(events, sid_to_entry))
