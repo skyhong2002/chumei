@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import Path
 
 from apify_pool import SOURCE_COST_ESTIMATE_USD, apify_allocation
-from chumei_lib import ROOT, load_env
+from chumei_lib import ROOT, load_env, stories_enabled
 from source_status import apify_quota, source_registry
 
 
@@ -33,16 +33,19 @@ def connect(path: Path) -> sqlite3.Connection:
     return conn
 
 
-def claim(path: Path) -> dict | None:
+def claim(path: Path, *, include_stories: bool | None = None) -> dict | None:
+    if include_stories is None:
+        include_stories = stories_enabled()
     now = int(time.time())
     with closing(connect(path)) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
             "SELECT * FROM source_priority_weights WHERE weight > 0 "
             "AND status IN ('active','deferred') AND next_attempt_at <= ? "
+            "AND (? OR source_kind != 'instagram_story') "
             "ORDER BY ((? - CASE WHEN last_run_at > 0 THEN last_run_at ELSE created_at END) * weight) DESC, "
             "weight DESC,created_at LIMIT 1",
-            (now, now),
+            (now, include_stories, now),
         ).fetchone()
         if not row:
             return None
@@ -174,10 +177,11 @@ def main() -> int:
     if not path.exists():
         print("priority fetch: auth database does not exist")
         return 0
-    registry = {source["id"]: source for source in source_registry()}
+    include_stories = stories_enabled()
+    registry = {source["id"]: source for source in source_registry(include_stories=include_stories)}
     handled = 0
     for index in range(max(0, args.max_requests)):
-        request = claim(path)
+        request = claim(path, include_stories=include_stories)
         if not request:
             break
         outcome = process_one(path, request, registry, dry_run=args.dry_run)

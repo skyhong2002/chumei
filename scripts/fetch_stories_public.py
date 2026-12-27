@@ -302,6 +302,10 @@ def viewer_pass(usernames: list[str], *, pool: ViewerPool, state: dict, schedule
 
 
 def main() -> int:
+    from chumei_lib import stories_enabled
+    if not stories_enabled():
+        print("Stories disabled; skipping fetch_stories_public")
+        return 0
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--accounts", help="comma-separated usernames")
     parser.add_argument("--max-accounts", type=int, default=STORY_RUN_TARGET_LIMIT,
