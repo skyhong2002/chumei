@@ -44,7 +44,7 @@ def fixture(root):
     # A full column is needed to exercise nested scrolling. Keep the event-backed
     # post at the bottom: its absolute screen-reader labels exposed deck overflow.
     post_texts = [
-        'CI 同名說明會', '籃球友誼賽開放報名，歡迎同學組隊參加。', '吉他社成果演出，週末一起欣賞音樂。',
+        'CI 同名說明會', '籃球友誼賽開放報名，歡迎同學組隊參加。', '吉他社成果演出，現場免費供餐。',
         '圖書館推出新書展示，探索不同文化觀點。', '登山團出發前說明裝備與路線規劃。',
         '手作陶藝體驗課程分享捏塑與上釉技巧。', '程式設計讀書會討論資料結構練習題。',
         '攝影展記錄校園四季景色和人文故事。', '志工招募協助社區長者學習手機操作。',

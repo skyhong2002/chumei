@@ -2859,7 +2859,11 @@ details.privacy-note p { margin: 0; line-height: 1.7; }
 .home-soon { flex: 0 0 auto; width: 100%; min-width: 0; margin: 0 0 10px; }
 .home-soon > header { display: flex; align-items: center; gap: 10px; margin: 0 2px 8px; }
 .home-soon h2 { margin: 0; font-size: 1.05rem; line-height: 1.4; white-space: nowrap; }
-.home-soon nav { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+.meal-row { display: flex; gap: 16px; align-items: center; padding: 16px 0; border-bottom: 1px solid var(--color-border-subtle); overflow-wrap: anywhere; }
+.meal-row img { width: clamp(72px, 18vw, 112px); aspect-ratio: 1; object-fit: cover; border-radius: var(--radius-md); }
+.meal-row h2 { margin: 4px 0; font-size: 1.1rem; }
+.meal-row p { margin: 0; color: var(--color-text-secondary); font-size: 0.9rem; }
+.home-soon nav { overflow-x: auto; scrollbar-width: none; display: flex; align-items: center; gap: 2px; margin-left: auto; }
 .home-soon nav a { display: inline-flex; align-items: center; min-height: 36px; padding: 0 10px; border-radius: var(--radius-pill); font-size: 0.875rem; font-weight: 600; color: var(--color-text-secondary); white-space: nowrap; }
 .home-soon nav a:hover { background: var(--color-surface-soft); color: var(--color-text-primary); text-decoration: none; }
 .home-soon nav .soon-all { color: var(--color-text-brand); }

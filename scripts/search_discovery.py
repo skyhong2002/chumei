@@ -33,6 +33,8 @@ def hub_links(current=None):
         + (' aria-current="page"' if h["slug"] == current else "")
         + f'>{h["label"]}</a>'
         for h in HUBS)
+    active = ' aria-current="page"' if current == "meals" else ""
+    items = f'<a class="feed-hub" href="/events/meals/"{active}>免費餐點</a>' + items
     return f'<nav class="feed-hubs" aria-label="依學校與活動類型瀏覽">{items}</nav>'
 
 
