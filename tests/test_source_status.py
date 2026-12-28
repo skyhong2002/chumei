@@ -22,6 +22,33 @@ class SourceStatusTests(unittest.TestCase):
                              "上游服務認證失敗，請檢查伺服器憑證設定。")
         self.assertEqual(source_status.public_error('503 upstream failure'), '503 upstream failure')
 
+    def test_public_snapshot_omits_credential_aliases_in_fetch_errors(self):
+        source = {"id": "bulletin:test", "sourceId": "test", "kind": "api", "backend": "JSON API",
+                  "targetIntervalHours": 3}
+        for message in ("Cookie consent page returned instead of JSON", "HTTP 503 for https://example.org/cookie-policy"):
+            with self.subTest(message=message):
+                self.assertEqual(source_status.public_error(message), message)
+        ledger = {}
+        with patch.object(source_status, "source_registry", return_value=[source]), \
+             patch.object(source_status, "load_ledger", return_value=ledger), \
+             patch.object(source_status, "_inbox_last_success", return_value={}), \
+             patch.object(source_status, "_read_json", return_value={}), \
+             patch.object(source_status, "apify_quota", return_value={}), \
+             patch.object(source_status, "recommended_interval_hours", return_value=24), \
+             patch.object(source_status, "apify_spend_summary", return_value={}), \
+             patch.object(source_status, "api_usage_summary", return_value={}):
+            for error in ("HTTP 401 https://example.org/?apiKey=fixture-secret", "Bearer fixture-secret",
+                          "API key: fixture-secret", "Cookie: session=fixture-secret",
+                          "{'Cookie': 'session=fixture-secret'}", "https://example.org/?api+key=fixture-secret",
+                          r'{"message":"bad headers\r\nCookie: session=fixture-secret"}',
+                          r'{"message":"bad header\nBearer fixture-secret"}',
+                          "https://example.org/?api%5Fkey=fixture-secret", "Bearer%20fixture-secret"):
+                with self.subTest(error=error):
+                    ledger[source["id"]] = {"lastError": error}
+                    payload = source_status.build_status_payload(now=1000)
+                    self.assertEqual(payload["sources"][0]["status"], "error")
+                    self.assertNotIn("fixture-secret", json.dumps(payload))
+
     def test_quota_missing_account_and_real_fetch_errors_are_distinct(self):
         self.assertEqual(source_status.error_category("no unauthenticated provider available within free-credit reserve"), "quota_wait")
         self.assertEqual(source_status.error_category("user_daily_exhausted"), "quota_wait")
