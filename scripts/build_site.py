@@ -128,9 +128,15 @@ def load_recurrings():
     return by_sid
 
 
-def apply_overrides(events):
+def apply_overrides(events, *, held=None):
     by_id = {e["id"]: e for e in events}
-    for row in read_sources_csv("event_overrides.csv"):
+    rows = read_sources_csv("event_overrides.csv")
+    # An explicit rejection still applies if a new extraction dropped the original ID.
+    statuses = {row["event_id"]: row["value"] for row in rows if row["field"] == "status"}
+    rejected = {eid for eid, status in statuses.items() if status == "rejected"}
+    if held is not None:
+        held.update(rejected)
+    for row in rows:
         ev = by_id.get(row["event_id"])
         if not ev:
             continue
@@ -143,7 +149,11 @@ def apply_overrides(events):
             ev[field] = value
             if ev.get("status") == "review":
                 ev["status"] = "published"
-    return [normalize_event_category(e) for e in events if e.get("status") != "rejected"]
+    # A cached alias must not overwrite its holding page during redirect generation.
+    for event in events:
+        if event.get("merged_event_ids"):
+            event["merged_event_ids"] = [eid for eid in event["merged_event_ids"] if eid not in rejected]
+    return [normalize_event_category(e) for e in events if e.get("status") != "rejected" and e["id"] not in rejected]
 
 
 def norm_title(t):
@@ -1553,7 +1563,7 @@ def refresh_legacy_event_seo(current_ids, held_urls=(), held_ids=()):
         source = path.read_text()
         match = re.search(r'<script type="application/ld\+json">(.*?)</script>', source, re.S)
         if not match:
-            target = re.search(r'<meta http-equiv="refresh" content="0;url=/event/(evt_[0-9a-f]{12})/">', source)
+            target = re.search(r'<meta http-equiv="refresh" content="0;url=/event/(evt_[a-z0-9_]{6,60})/">', source)
             if target:
                 redirects.setdefault(target[1], []).append(path.parent)
             continue
@@ -3326,7 +3336,7 @@ def mask_legacy_reports(held, current_ids):
                         held.add(event["id"])
                         held.update(event.get("merged_event_ids", []))
     for eid in held - current_ids:
-        if not re.fullmatch(r"evt_[0-9a-f]{12}", eid):
+        if not re.fullmatch(r"evt_[a-z0-9_]{6,60}", eid):
             raise ValueError("unexpected held event identifier")
         directory = SITE / "event" / eid
         if directory.is_dir():
@@ -3341,7 +3351,7 @@ def main():
                                   (SITE / "assets/stories").exists() or (SITE / "data/stories.json").exists()):
         raise RuntimeError("Stories disabled; use publish_site.py to build an isolated release")
     held = set()
-    events = apply_overrides(load_events(held=held))
+    events = apply_overrides(load_events(held=held), held=held)
     # Attach before dedupe so absorbed posts retain their own discovery evidence.
     attach_source_post_times(events)
     events = dedupe(events)

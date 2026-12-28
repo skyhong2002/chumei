@@ -78,4 +78,8 @@
 （type = infonews_category | rpage_list；extra 放 adapter 需要的參數，如 infonews 的 SuperType 或 RPage 分類路徑）
 
 `data/sources/event_overrides.csv`（人工校正，build 時後蓋前）：
-`event_id,field,value,note`
+`event_id,field,value,notes`
+
+若人工查核已決定排除某活動，將該 ID 的 `status` 設為 `rejected`。同一 ID 的狀態以最後一列為準。即使此次抽取已沒有該 ID，新建置仍會將沿用的活動頁改為暫停顯示，清空該頁的行事曆內容，並處理指向它的舊合併轉址。僅從本次清單消失的活動仍保留歷史頁。若要恢復顯示，需解除排除並重新提供可發布的活動資料。
+
+此規則只針對指定活動 ID。回報本身不會啟動排除。其他 ID、來源貼文、媒體、舊版本、備份與 CDN 必須另行查核處理。
