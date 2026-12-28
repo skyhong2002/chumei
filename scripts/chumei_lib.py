@@ -33,9 +33,19 @@ def load_env():
     return merged
 
 
+MEDIA_DIRS = {"assets/posts", "assets/posters", "assets/avatars", "assets/source-screenshots"}
+
+
+def links_only():
+    mode = load_env().get("CHUMEI_MEDIA_MODE", "cache").strip().lower()
+    if mode not in {"cache", "links"}:
+        raise ValueError("CHUMEI_MEDIA_MODE must be cache or links")
+    return mode == "links"
+
+
 def stories_enabled():
     """Default on for existing installations. Only explicit on values opt back in."""
-    return load_env().get("CHUMEI_STORIES_ENABLED", "1").strip().lower() in {"1", "true", "yes", "on"}
+    return not links_only() and load_env().get("CHUMEI_STORIES_ENABLED", "1").strip().lower() in {"1", "true", "yes", "on"}
 
 
 def now_iso():
@@ -100,6 +110,8 @@ AVATAR_DIR = build_site_dir() / "assets" / "avatars"
 
 def save_avatar(key, url, max_age_days=7):
     """存單位頭貼（256px JPEG）到 site/assets/avatars/<key>.jpg。新鮮就跳過。"""
+    if links_only():
+        return False
     import io
     import time
     try:

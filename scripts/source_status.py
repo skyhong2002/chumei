@@ -10,7 +10,7 @@ import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, unquote, unquote_plus, urlparse
 
 from apify_pool import apify_allocation, pool_status, recommended_interval_hours
 from chumei_lib import INBOX_DIR, ROOT, read_sources_csv, stories_enabled
@@ -310,7 +310,9 @@ def error_category(error: str) -> str | None:
 
 def public_error(error: str) -> str:
     """Keep credential-related upstream responses out of public snapshots."""
-    if any(word in error.lower() for word in ("token", "authorization", "api_key", "api-key", "password")):
+    # Upstream errors can quote a URL, a header or an encoded query parameter.
+    if re.search(r"token|authorization|api[\s_-]*key|password|bearer\s+|cookie(?:\\?['\"])?\s*[:=]",
+                 unquote_plus(error), re.IGNORECASE):
         return "上游服務認證失敗，請檢查伺服器憑證設定。"
     return error
 

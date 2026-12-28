@@ -62,6 +62,39 @@ class AtomicPublicationTests(unittest.TestCase):
         self.assertTrue((first / "assets/stories/old.jpg").is_file())
         self.assertTrue((self.source / "assets/stories/new.jpg").is_file())
 
+    def test_links_mode_skips_both_media_caches_and_prevents_unsafe_rollback(self):
+        first = self.publish()
+        caches = ("posts", "posters", "avatars", "source-screenshots", "stories")
+        for tree in (first, self.source):
+            for name in caches:
+                folder = tree / "assets" / name
+                folder.mkdir(parents=True)
+                (folder / "fixture.jpg").write_bytes(b"fixture")
+        with mock.patch.dict(os.environ, CHUMEI_MEDIA_MODE="links"):
+            second = self.publish()
+            for name in caches:
+                self.assertFalse((second / "assets" / name).exists())
+                for tree in (first, self.source):
+                    self.assertTrue((tree / "assets" / name / "fixture.jpg").exists())
+            with self.assertRaises(RuntimeError):
+                publish_site.rollback(self.root)
+            self.assertEqual(self.current.resolve(), second)
+            self.publish()
+            self.assertEqual(publish_site.rollback(self.root), second)
+
+    def test_links_mode_rejects_late_media_and_invalid_settings(self):
+        first = self.publish()
+        def restore_cache(script, stage):
+            if script == "validate_outputs.py":
+                (stage / "assets/posts").mkdir(parents=True)
+        with mock.patch.dict(os.environ, CHUMEI_MEDIA_MODE="links"):
+            with self.assertRaisesRegex(RuntimeError, "Unexpected media"):
+                publish_site.publish(self.root, runner=restore_cache)
+        with mock.patch.dict(os.environ, CHUMEI_MEDIA_MODE="typo"):
+            with self.assertRaisesRegex(ValueError, "CHUMEI_MEDIA_MODE"):
+                self.publish()
+        self.assertEqual(self.current.resolve(), first)
+
     def test_story_setting_is_pinned_for_the_entire_build(self):
         with mock.patch.object(publish_site, "stories_enabled", side_effect=[False, True]) as flag, \
              mock.patch.object(publish_site.subprocess, "run") as run:

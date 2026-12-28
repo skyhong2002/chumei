@@ -17,7 +17,7 @@ from urllib.parse import parse_qsl, unquote, urljoin, urlparse, urlsplit
 
 import requests
 
-from chumei_lib import stories_enabled, load_env, now_iso, read_sources_csv, ROOT, TZ_TAIPEI
+from chumei_lib import MEDIA_DIRS, links_only, stories_enabled, load_env, now_iso, read_sources_csv, ROOT, TZ_TAIPEI
 from event_categories import CAT_SLUG, normalize_event_category
 from event_time import (event_end, event_has_not_ended, event_discovery_time,
                         first_valid_evidence_time, validated_evidence_time)
@@ -666,6 +666,10 @@ POSTER_RETRY_UPCOMING_SECONDS = 6 * 3600
 
 def cache_posters(events):
     """保留原始海報；失效或缺圖時再從原始活動頁找公開主圖。"""
+    if links_only():
+        for event in events:
+            event.update(poster_image=None, image_kind="illustration", cover_image="/assets/fallback/event-cover.webp")
+        return
     import time as _time
     from PIL import Image
     from fetch_infonews import HttpClient, parse_detail, _RelaxedAdapter
@@ -3341,6 +3345,8 @@ def mask_legacy_reports(held, current_ids):
 
 
 def main():
+    if links_only() and any((SITE / name).exists() for name in MEDIA_DIRS):
+        raise RuntimeError("Cached media present; use publish_site.py to build an isolated release")
     if not stories_enabled() and (SITE.resolve() == (ROOT / "site").resolve() or
                                   (SITE / "assets/stories").exists() or (SITE / "data/stories.json").exists()):
         raise RuntimeError("Stories disabled; use publish_site.py to build an isolated release")

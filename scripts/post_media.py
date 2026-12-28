@@ -84,8 +84,8 @@ def _download(directory, stem, kind, index, url, timeout):
 
 def save_post_media(source_id, post, *, directory=None, deadline=None):
     # Local import keeps the shared inbox utilities independent at import time.
-    from chumei_lib import load_env
-    if load_env().get("CHUMEI_BUILD_OFFLINE") == "1":
+    from chumei_lib import links_only, load_env
+    if links_only() or load_env().get("CHUMEI_BUILD_OFFLINE") == "1":
         return
     directory = directory if directory is not None else build_site_dir() / "assets" / "posts"
     stem = post_stem(source_id, post["post_id"])
