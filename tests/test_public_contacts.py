@@ -67,6 +67,18 @@ class PublicContactsTests(unittest.TestCase):
         text = '2026-09-12 09:00 至 12:00。https://example.org/@club/event/abc'
         self.assertEqual(build_site.display_text(text), text)
 
+    def test_landline_area_code_parentheses_preserve_non_contact_text(self):
+        from public_contacts import minimize_contacts, NOTICE, public_text
+        from urllib.parse import quote
+        for phone in ('電話：（０２）００００－００００', '電話：(０２)００００－００００',
+                      'TEL:（02)0000-0000', '聯絡人：(03）000-0000'):
+            with self.subTest(phone=phone):
+                self.assertEqual(public_text('講座（Ａ） ' + phone + '。'), '講座（Ａ） ' + NOTICE + '。')
+                url = 'https://example.org/?contact=' + quote(phone)
+                self.assertIsNone(minimize_contacts(dict(registration_url=url))['registration_url'])
+        for text in ('場次（０２）００００－００００', '電話：（０２）分機', '報名（2026-09-12）'):
+            self.assertEqual(public_text(text), text)
+
     def test_model_response_is_minimized_before_caching(self):
         event = dict(title='分享會', summary='聯絡 0912-345-678', description='講師：陳老師，LINE ID: example_123',
                      source_timezone='Asia/Taipei', start_at='2026-09-12T09:00:00+08:00',
@@ -79,6 +91,57 @@ class PublicContactsTests(unittest.TestCase):
         self.assertNotIn('example_123', output['description'])
         self.assertIn('陳老師', output['description'])
         self.assertIsNone(output['registration_url'])
+
+    def test_fullwidth_contacts_are_removed_before_clipping_and_url_output(self):
+        from public_contacts import minimize_contacts, NOTICE
+        prefix = 'Ａ講座' + '文' * 111
+        text = prefix + 'ｕｓｅｒ＠example．org，ＬＩＮＥ　ＩＤ：ｄｅｍｏ，＠student'
+        record = minimize_contacts(dict(source={'source_id': 'nycu_life_api'}, description=text,
+                                        summary=text[:120], registration_url='https://example.org/?id=user%EF%BC%A0example.org'))
+        self.assertEqual(record['description'], prefix + '，'.join([NOTICE] * 3))
+        self.assertEqual(record['summary'], record['description'][:120])
+        self.assertIsNone(record['registration_url'])
+
+    def test_fullwidth_handle_boundaries(self):
+        from public_contacts import minimize_contacts, public_text
+        from urllib.parse import quote
+        self.assertNotIn('ｂｏｂ', public_text('https://line.me/ti/p/~demoｂｏｂ'))
+        for label in ('@alice／@bob', '＠ａｌｉｃｅ／＠ｂｏｂ', '@alice．@bob', '聯絡ＩＧ@alice', 'ＩＧ／＠ｂｏｂ'):
+            self.assertNotRegex(public_text(label), '[@＠]')
+            url = 'https://example.org/?contact=' + quote(label)
+            self.assertIsNone(minimize_contacts(dict(registration_url=url))['registration_url'])
+
+    def test_fullwidth_line_label_boundaries(self):
+        from public_contacts import public_text, NOTICE
+        for first in ('@alice', 'alice@example.org', 'LINE ID: alice', 'https://line.me/ti/p/~alice'):
+            self.assertEqual(public_text(first + '．LINE ID：bob'), NOTICE + '．' + NOTICE)
+        for title in ('ＯＮＬＩＮＥ：Zoom', 'Ｌｉｎｅ ideas workshop'):
+            self.assertEqual(public_text(title), title)
+
+    def test_fullwidth_separator_before_another_contact(self):
+        from public_contacts import public_text, NOTICE
+        for second in ('bob＠example．org', 'line.me/ti/p/~bob', 'TEL：(02) 2345-6789'):
+            self.assertEqual(public_text('＠alice．' + second), NOTICE + '．' + NOTICE)
+        self.assertEqual(public_text('參加者名單：甲．LINE ID：bob、乙'), NOTICE)
+        self.assertEqual(public_text('alice．bob＠example．org'), NOTICE)
+
+    def test_fullwidth_line_label_does_not_clip_contact_values(self):
+        from public_contacts import public_text, NOTICE
+        for value in ('0912 345 678', 'sample+club＠example．org', '0912345678abc', '0912345678@example.org'):
+            self.assertEqual(public_text('ＬＩＮＥ：' + value), NOTICE)
+        for suffix in ('https://example.org/register', '2026-09-12 09:00', '2026-09-12截止', '2026/09/12'):
+            self.assertEqual(public_text('@alice．' + suffix), NOTICE + '．' + suffix)
+
+    def test_phone_shaped_line_ids_keep_nearby_public_text_only(self):
+        from public_contacts import public_text, NOTICE
+        for value in ('0912345678-demo', '0912-345-678.test_2', '０９１２３４５６７８－Ａ１', '0912 345 678．ａｂｃ'):
+            with self.subTest(value=value):
+                self.assertEqual(public_text('ＬＩＮＥ：' + value + '，講座'), NOTICE + '，講座')
+        for suffix in ('.https://example.org/register', '．line.me/R/ti/p/@club', '．2026/09/12', '-2026-09-12', '．'):
+            self.assertEqual(public_text('LINE ID: 0912345678' + suffix), NOTICE + suffix)
+        self.assertEqual(public_text('LINE: 0912345678-demo．2026-09-12'), NOTICE + '．2026-09-12')
+        self.assertEqual(public_text('LINE: 0912345678.LINE ID: bob'), NOTICE + '.' + NOTICE)
+        self.assertEqual(public_text('0912345678-demo'), NOTICE + '-demo')
 
     def test_personal_line_links_and_fullwidth_phone(self):
         from public_contacts import minimize_contacts

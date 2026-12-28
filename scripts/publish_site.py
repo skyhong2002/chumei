@@ -18,7 +18,7 @@ import tempfile
 import time
 import uuid
 
-from chumei_lib import stories_enabled
+from chumei_lib import MEDIA_DIRS, links_only, stories_enabled
 from site_sources import sync_site_sources
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -56,7 +56,7 @@ def atomic_link(link, target):
         temporary.unlink(missing_ok=True)
 
 
-def copy_tree(source, target, *, include_stories=True):
+def copy_tree(source, target, *, include_stories=True, links=False):
     """Overlay source onto target as independent files (never hardlinks).
 
     On macOS, APFS clones share blocks copy-on-write, so a release costs almost
@@ -64,14 +64,17 @@ def copy_tree(source, target, *, include_stories=True):
     back to a real copy on filesystems without cloning; copytree covers other
     platforms or any cp failure, overwriting whatever a partial cp left behind.
     """
-    if not include_stories:
-        # Both overlays can contain stories. Never mutate either source tree.
-        def exclude_stories(folder, names):
-            relative = Path(folder).relative_to(source)
-            return [name for name in names if (relative / name).as_posix() in
-                    {"assets/stories", "data/stories.json"}]
+    if not include_stories or links:
+        # Both overlays can contain cached media. Never mutate either source tree.
+        excluded = {"assets/stories", "data/stories.json"}
+        if links:
+            excluded.update(MEDIA_DIRS)
 
-        shutil.copytree(source, target, dirs_exist_ok=True, ignore=exclude_stories)
+        def exclude_media(folder, names):
+            relative = Path(folder).relative_to(source)
+            return [name for name in names if (relative / name).as_posix() in excluded]
+
+        shutil.copytree(source, target, dirs_exist_ok=True, ignore=exclude_media)
         return
     if sys.platform == "darwin":
         # -L follows symlinks like copytree(symlinks=False); -p matches copy2.
@@ -112,8 +115,8 @@ def step_timeout(script, deadline):
     return min(STEP_TIMEOUT, remaining)
 
 
-def run_build_step(script, stage, root=ROOT, *, offline=False, timeout=STEP_TIMEOUT, include_stories=True):
-    env = dict(os.environ, CHUMEI_BUILD_DIR=str(stage))
+def run_build_step(script, stage, root=ROOT, *, offline=False, timeout=STEP_TIMEOUT, include_stories=True, links=False):
+    env = dict(os.environ, CHUMEI_BUILD_DIR=str(stage), CHUMEI_MEDIA_MODE="links" if links else "cache")
     env['CHUMEI_STORIES_ENABLED'] = '1' if include_stories else '0'
     if offline:
         env["CHUMEI_BUILD_OFFLINE"] = "1"
@@ -140,9 +143,10 @@ def publish(root=ROOT, *, runner=None, offline=False):
     releases = publication / "releases"
     releases.mkdir(parents=True, exist_ok=True)
     deadline = time.monotonic() + PUBLISH_BUDGET
-    include_stories = stories_enabled()
+    links = links_only()
+    include_stories = not links and stories_enabled()
     runner = runner or (lambda script, stage: run_build_step(
-        script, stage, root, offline=offline, include_stories=include_stories, timeout=step_timeout(script, deadline)))
+        script, stage, root, offline=offline, include_stories=include_stories, links=links, timeout=step_timeout(script, deadline)))
     with exclusive_lock(root / "state" / "publish.lock"):
         current = publication / "current"
         previous = publication / "previous"
@@ -156,16 +160,18 @@ def publish(root=ROOT, *, runner=None, offline=False):
             # files. Preserve historic event URLs and generated image caches, then
             # overlay repository templates/assets and the latest fetcher outputs.
             if old:
-                copy_tree(old, stage, include_stories=include_stories)
-            copy_tree(root / "site", stage, include_stories=include_stories)
+                copy_tree(old, stage, include_stories=include_stories, links=links)
+            copy_tree(root / "site", stage, include_stories=include_stories, links=links)
             (stage / ".release.json").unlink(missing_ok=True)
             for script in BUILD_STEPS:
                 runner(script, stage)
+            if links and any((stage / name).exists() for name in MEDIA_DIRS):
+                raise RuntimeError("Unexpected media in links mode")
             for metadata in stage.rglob(".DS_Store"):
                 metadata.unlink()
             name = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ") + "-" + uuid.uuid4().hex[:8]
             (stage / ".release.json").write_text(json.dumps({
-                "id": name, "validated": True, "storiesEnabled": include_stories,
+                "id": name, "validated": True, "storiesEnabled": include_stories, "linksOnly": links,
                 "created_at": datetime.now(timezone.utc).isoformat(),
             }) + "\n")
             make_world_readable(stage)
@@ -193,7 +199,10 @@ def rollback(root=ROOT):
         previous = _managed_target(publication / "previous", releases)
         if current is None or previous is None:
             raise RuntimeError("No previous successful publication to restore")
-        if not stories_enabled() and json.loads((previous / ".release.json").read_text()).get("storiesEnabled") is not False:
+        metadata = json.loads((previous / ".release.json").read_text())
+        if links_only() and metadata.get("linksOnly") is not True:
+            raise RuntimeError("Cannot roll back to a release that may contain cached media")
+        if not stories_enabled() and metadata.get("storiesEnabled") is not False:
             raise RuntimeError("Cannot roll back to a release that may contain stories")
         # Switching current is the only operation necessary for rollback. Keep the
         # previous pointer unchanged so interrupted rollback remains repeatable.

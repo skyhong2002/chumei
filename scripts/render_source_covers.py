@@ -12,7 +12,7 @@ from datetime import date
 from pathlib import Path
 from urllib.parse import urlparse
 
-from chumei_lib import ROOT, load_env
+from chumei_lib import ROOT, links_only, load_env
 
 
 from site_paths import build_site_dir
@@ -89,6 +89,8 @@ def _save_element_cover(page, selector, destination):
 
 def attach_source_screenshots(events, limit=20):
     """替缺圖的未來活動附上原始公告截圖，回傳新產生截圖數。"""
+    if links_only():
+        return 0
     pending = {}
     today = date.today().isoformat()
     for event in events:
